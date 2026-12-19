@@ -52,7 +52,8 @@ wait_for() {  # wait_for <seconds> <description> <command...>
   done
 }
 
-healthy() { curl -fsS --max-time 3 "$BASE/api/health"; }
+# /health is the public endpoint. (/api/health needs a login, so it can't be used before we have a token.)
+healthy() { curl -fsS --max-time 3 "$BASE/health"; }
 
 # Authenticated API call. Prints the body, fails on a non-2xx status.
 api() {  # api METHOD PATH [JSON]
