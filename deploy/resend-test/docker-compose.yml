@@ -28,7 +28,7 @@ services:
       LISTMONK_ADMIN_API_USER: ${API_USER}
 
   db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: "no"
     environment:
       POSTGRES_USER: listmonk
@@ -40,7 +40,8 @@ services:
       timeout: 5s
       retries: 12
     volumes:
-      - testdata:/var/lib/postgresql/data
+      # Postgres 18+ images keep data in a versioned subfolder, so mount the parent.
+      - testdata:/var/lib/postgresql
 
 volumes:
   testdata:

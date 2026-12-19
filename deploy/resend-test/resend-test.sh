@@ -32,11 +32,22 @@ setenv() {
   echo "$1=$2" >> "$ENV_FILE"
 }
 
+app_state() {  # running / exited / restarting / "" when there is no container
+  local id; id=$(compose ps -aq app 2>/dev/null | head -1)
+  [ -n "$id" ] && docker inspect -f '{{.State.Status}}' "$id" 2>/dev/null || true
+}
+
+show_app_logs() { echo "--- last lines of the app log ---" >&2; compose logs --tail 40 app >&2 2>&1 || true; echo "---------------------------------" >&2; }
+
 wait_for() {  # wait_for <seconds> <description> <command...>
   local secs="$1" what="$2"; shift 2
   local i=0
+  echo "    waiting for $what (can take a minute on first start)..."
   while ! "$@" >/dev/null 2>&1; do
-    i=$((i + 2)); [ "$i" -ge "$secs" ] && die "timed out after ${secs}s waiting for: $what (see: ./resend-test.sh logs)"
+    i=$((i + 2))
+    if [ "$(app_state)" = "exited" ]; then show_app_logs; die "the app container stopped while waiting for: $what"; fi
+    if [ "$i" -ge "$secs" ]; then show_app_logs; die "timed out after ${secs}s waiting for: $what"; fi
+    [ $((i % 10)) -eq 0 ] && echo "    ...still waiting (${i}s)"
     sleep 2
   done
 }
@@ -65,6 +76,16 @@ json_get() {  # json_get <python-expression on d>  (reads JSON on stdin)
   fi
 }
 
+# Make sure API_TOKEN is saved, reading it from the app log if needed. The
+# installer prints it once, the first time the database is set up.
+ensure_token() {
+  [ -n "$(getenv API_TOKEN)" ] && return 0
+  local tok
+  tok=$(compose logs app 2>&1 | grep -o 'LISTMONK_ADMIN_API_TOKEN="[^"]*"' | tail -1 | cut -d'"' -f2 || true)
+  [ -n "$tok" ] || return 1
+  setenv API_TOKEN "$tok"
+}
+
 cmd_up() {
   local image="${1:-}"
   [ -n "$image" ] || die "usage: ./resend-test.sh up <dockerhub-user>/listmonk:sha-xxxxxxx"
@@ -83,12 +104,7 @@ cmd_up() {
   compose up -d
   wait_for 180 "listmonk to become healthy" healthy
 
-  if [ -z "$(getenv API_TOKEN)" ]; then
-    local tok
-    tok=$(compose logs app 2>&1 | grep -o 'LISTMONK_ADMIN_API_TOKEN="[^"]*"' | tail -1 | cut -d'"' -f2 || true)
-    [ -n "$tok" ] || die "could not find the API token in the logs. Run './resend-test.sh down' then 'up' again for a clean start."
-    setenv API_TOKEN "$tok"
-  fi
+  ensure_token || die "could not find the API token in the logs. Run './resend-test.sh down' then 'up' again for a clean start."
 
   cat <<MSG
 
@@ -107,8 +123,9 @@ cmd_send() {
   [[ "$to" =~ ^[^[:space:]@\"\\]+@[^[:space:]@\"\\]+\.[^[:space:]@\"\\]+$ ]] || die "'$to' doesn't look like an email address"
   [[ "$from" != *'"'* && "$from" != *'\'* ]] || die "the from address must not contain quotes or backslashes"
   need curl
-  [ -n "$(getenv API_TOKEN)" ] || die "stack isn't set up. Run './resend-test.sh up <image>' first."
-  healthy >/dev/null || die "listmonk isn't answering on $BASE. Run './resend-test.sh up <image>' first."
+  [ -f "$ENV_FILE" ] || die "no test stack yet. Run './resend-test.sh up <image>' first."
+  healthy >/dev/null || die "listmonk isn't answering on $BASE yet. Wait a minute and retry, or check: ./resend-test.sh logs"
+  ensure_token || die "couldn't find the API token. Run './resend-test.sh down' then './resend-test.sh up <image>' for a clean start."
 
   local key="${RESEND_API_KEY:-}"
   if [ -z "$key" ]; then read -r -s -p "Resend API key (typing is hidden): " key; echo; fi
