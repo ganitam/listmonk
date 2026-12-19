@@ -42,6 +42,7 @@ nav:
   - "Introduction": index.md
   - "Getting Started":
     - "Installation": installation.md
+    - "Build a custom ARM64 image": custom-arm64-image.md
     - "Configuration": configuration.md
     - "Upgrade": upgrade.md
   - "Using listmonk":
