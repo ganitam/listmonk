@@ -22,3 +22,14 @@ max_lifetime = "300s"
 
 # Optional space separated Postgres DSN params. eg: "application_name=listmonk gssencmode=disable"
 params = ""
+
+# Optional: send e-mail through the Resend HTTP API instead of SMTP. Each
+# [[resend]] block is an independent messenger, usable in campaigns as
+# "resend" (or the block's name). Requires a verified sending domain.
+# [[resend]]
+# enabled = false
+# name = "resend"
+# api_key = "re_xxxxxxxxx"
+# root_url = "https://api.resend.com"
+# max_conns = 10
+# timeout = "10s"

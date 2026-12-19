@@ -224,8 +224,9 @@ func main() {
 		// Crud core.
 		core = initCore(fbOptinNotify, queries, db, i18n, ko)
 
-		// Initialize all messengers, SMTP and postback.
-		msgrs = append(initSMTPMessengers(), initPostbackMessengers(ko)...)
+		// Initialize all messengers: SMTP, Resend (HTTP API) and postback.
+		msgrs = append(initSMTPMessengers(), initResendMessengers(ko)...)
+		msgrs = append(msgrs, initPostbackMessengers(ko)...)
 
 		// Campaign manager.
 		mgr = initCampaignManager(msgrs, queries, urlCfg, core, media, i18n, ko)
