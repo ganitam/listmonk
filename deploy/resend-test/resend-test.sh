@@ -5,6 +5,7 @@
 #   ./resend-test.sh up   <dockerhub-user>/listmonk:sha-xxxxxxx
 #   ./resend-test.sh send <your-email> [from-address]
 #   ./resend-test.sh logs
+#   ./resend-test.sh netcheck   (diagnose "can't reach api.resend.com")
 #   ./resend-test.sh down
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -13,6 +14,8 @@ PORT="${PORT:-9001}"
 BASE="http://127.0.0.1:${PORT}"
 ENV_FILE=".env"
 MESSENGER="resendtest"   # the name the Resend sender is registered under
+RESEND_API_URL="${RESEND_API_URL:-https://api.resend.com}"
+WAIT_SECS="${WAIT_SECS:-75}"   # how long 'send' waits for proof of delivery
 
 die()  { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "==> $*"; }
@@ -146,25 +149,78 @@ cmd_send() {
   tpl=$(api GET /api/templates | json_get '[t["id"] for t in d["data"] if t["type"]=="tx"][0]' 2>/dev/null || true)
   [[ "$tpl" =~ ^[0-9]+$ ]] || die "could not find a transactional template in the test stack"
 
+  local subject="listmonk + Resend test $(date +%s)"
   info "Sending a test e-mail to $to"
   local since; since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   api POST /api/tx \
-    "{\"subscriber_emails\":[\"$to\"],\"subscriber_mode\":\"external\",\"template_id\":$tpl,\"messenger\":\"$MESSENGER\",\"from_email\":\"$from\",\"subject\":\"listmonk + Resend test\",\"content_type\":\"html\",\"data\":{}}" >/dev/null
-  echo "    Queued. Waiting a few seconds for delivery to Resend..."
-  sleep 8
+    "{\"subscriber_emails\":[\"$to\"],\"subscriber_mode\":\"external\",\"template_id\":$tpl,\"messenger\":\"$MESSENGER\",\"from_email\":\"$from\",\"subject\":\"$subject\",\"content_type\":\"html\",\"data\":{}}" >/dev/null
+  echo "    Queued in listmonk. Now waiting (up to ${WAIT_SECS}s) for Resend to confirm it received it..."
 
-  local errs
-  errs=$(compose logs --since "$since" app 2>&1 | grep -iE 'error sending message|resend:' || true)
+  # listmonk retries failed sends with a delay, so an error can take a while to show up in the log.
+  # Success isn't logged at all, so ask Resend itself whether it has the message.
+  local waited=0 errs="" status="" can_check=1
+  while [ "$waited" -lt "$WAIT_SECS" ]; do
+    sleep 3; waited=$((waited + 3))
+
+    errs=$(compose logs --since "$since" app 2>&1 | grep -iE "error sending message|resend:" || true)
+    [ -n "$errs" ] && break
+
+    if [ "$can_check" = 1 ]; then
+      local resp code body
+      resp=$(curl -sS --max-time 10 -w $'\n%{http_code}' -H "Authorization: Bearer $key" "$RESEND_API_URL/emails" 2>&1 || true)
+      code="${resp##*$'\n'}"; body="${resp%$'\n'*}"
+      case "$code" in
+        200) status=$(printf '%s' "$body" | SUBJ="$subject" python3 -c '
+import sys, json, os
+try:
+    for e in json.load(sys.stdin).get("data", []):
+        if e.get("subject") == os.environ["SUBJ"]:
+            print(e.get("last_event") or "queued"); break
+except Exception:
+    pass' 2>/dev/null || true)
+             [ -n "$status" ] && break ;;
+        401|403) can_check=0 ;;   # a sending-only key can't list e-mails
+      esac
+    fi
+  done
+
+  echo
   if [ -n "$errs" ]; then
-    echo; echo "FAIL: errors were logged while sending:"; echo "$errs"
+    echo "FAIL: listmonk could not send the message:"; echo "$errs"
     echo; echo "Common causes: wrong API key, or the From domain isn't verified in Resend."
     echo "With the default onboarding@resend.dev From address you can only send to the e-mail your Resend account was created with."
     exit 1
+  elif [ -n "$status" ]; then
+    echo "PASS: Resend received the message (status: $status). Check $to, including spam."
+  elif [ "$can_check" = 0 ]; then
+    echo "NO ERRORS, but this API key can't be used to look the message up (it is send-only)."
+    echo "Check the e-mail arrived at $to and appears at https://resend.com/emails."
+  else
+    echo "NOT CONFIRMED: no error was logged, but Resend never reported receiving the message within ${WAIT_SECS}s."
+    echo "Most likely listmonk can't reach api.resend.com from inside the container. Recent log:"
+    compose logs --tail 15 app 2>&1 | sed 's/^/    /'
+    exit 2
   fi
+}
+
+# Find out where a connection to Resend breaks: the VPS itself, or only inside Docker.
+cmd_netcheck() {
+  need curl
+  [ -f "$ENV_FILE" ] || die "no test stack yet. Run './resend-test.sh up <image>' first."
+  echo "A reply of HTTP 401 means the connection WORKS (Resend wants an API key). Hangs or errors mean it does not."
   echo
-  echo "PASS (no send errors logged). Now confirm:"
-  echo "  1. The e-mail arrived at $to (check spam too)."
-  echo "  2. It appears under Emails at https://resend.com/emails with status Delivered."
+  echo "== 1. From the VPS itself (times in seconds)"
+  curl -sS -m 15 -o /dev/null \
+    -w '   http=%{http_code}  dns=%{time_namelookup}  connect=%{time_connect}  tls=%{time_appconnect}  total=%{time_total}\n' \
+    "$RESEND_API_URL/emails" || echo "   FAILED from the VPS itself"
+  echo
+  echo "== 2. From inside the listmonk container"
+  compose exec -T app sh -c 'nslookup api.resend.com 2>&1 | tail -4; echo "   -- HTTPS request:"; wget -S -T 12 -O /dev/null https://api.resend.com/emails 2>&1 | head -5' \
+    || echo "   (could not run the check inside the container)"
+  echo
+  echo "== 3. Packet size (MTU). If the container's number is bigger than the VPS network's, HTTPS can hang"
+  ip -o link show 2>/dev/null | awk '{print "   host      " $2, $4, $5}' | grep -v " lo:" || true
+  echo "   container  eth0: mtu $(compose exec -T app cat /sys/class/net/eth0/mtu 2>/dev/null || echo '?')"
 }
 
 cmd_logs() { compose logs -f --tail 100 app; }
@@ -181,6 +237,7 @@ case "${1:-}" in
   up)   shift; cmd_up "$@" ;;
   send) shift; cmd_send "$@" ;;
   logs) cmd_logs ;;
+  netcheck) cmd_netcheck ;;
   down) cmd_down ;;
-  *)    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *)    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
