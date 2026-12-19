@@ -1,24 +1,27 @@
-# Build a custom Linux ARM64 Docker image
+# Publish a custom Linux ARM64 Docker image to Docker Hub
 
-This repository can build and publish a Linux ARM64 image to GitHub Container Registry (GHCR). After setup, every push to the `main` branch publishes an updated image automatically.
+This repository can build and publish your own Linux ARM64 image to Docker Hub. After the one-time setup below, every push to the `main` branch publishes an updated image automatically.
 
 ## What the workflow does
 
-The workflow in `.github/workflows/publish-arm64-image.yml` builds listmonk's frontend and ARM64 binary, packages them into the Docker image, and publishes:
+The workflow in `.github/workflows/publish-arm64-image.yml` builds listmonk's frontend and ARM64 binary, packages them into the Docker image, and publishes to `YOUR_DOCKERHUB_USERNAME/listmonk`:
 
-- `ghcr.io/ganitam/listmonk:latest` for the latest commit on `main`
-- `ghcr.io/ganitam/listmonk:sha-<commit>` as an immutable image for that commit
+- `YOUR_DOCKERHUB_USERNAME/listmonk:latest` for the latest commit on `main`
+- `YOUR_DOCKERHUB_USERNAME/listmonk:sha-<commit>` as an immutable image for that commit
 
-It uses the repository's built-in `GITHUB_TOKEN`; you do not need to create a registry password or add GitHub secrets.
+The workflow uses a Docker Hub access token stored as a GitHub Actions secret. It does not publish to GHCR.
 
-## One-time setup: make the image public
+## One-time setup
 
-1. Push or merge a change to `main` to start the first image build.
-2. In the repository, open **Actions** and wait for **Publish Linux ARM64 image** to finish successfully.
-3. Open your GitHub profile, select **Packages**, then select the `listmonk` container package.
-4. Open **Package settings**, choose **Change visibility**, select **Public**, and confirm.
+1. Sign in to [Docker Hub](https://hub.docker.com/). Create a repository named `listmonk` under your Docker Hub account and set its visibility to **Public**. Note your Docker Hub username; it may differ from your GitHub username.
+2. In Docker Hub, open **Account settings** → **Personal access tokens** and create a token with **Read & Write** permissions. Copy it now; Docker Hub will not show it again.
+3. In this GitHub repository, open **Settings** → **Secrets and variables** → **Actions** and add these repository secrets:
+   - `DOCKERHUB_USERNAME`: your Docker Hub username (not your email address)
+   - `DOCKERHUB_TOKEN`: the access token you just created
+4. Merge or push a change to `main` to run the workflow for the first time.
+5. In the repository, open **Actions** and wait for **Publish Linux ARM64 image** to finish successfully.
 
-GHCR creates new packages as private by default. Change visibility once after the first successful publish; later workflow runs update the same package.
+The workflow runs automatically for changes pushed to `main`. It uses `latest` for the current main build and also publishes a commit-specific `sha-...` tag.
 
 ## Pull and run it on an ARM64 VPS
 
@@ -28,16 +31,16 @@ Check that the VPS reports `aarch64` or `arm64`:
 uname -m
 ```
 
-For a public package, no registry login is needed:
+Replace `YOUR_DOCKERHUB_USERNAME` with the username you used when setting up the workflow. Because the Docker Hub repository is public, no registry login is needed on the VPS:
 
 ```sh
-docker pull ghcr.io/ganitam/listmonk:latest
+docker pull YOUR_DOCKERHUB_USERNAME/listmonk:latest
 ```
 
 In the `app` service of your Docker Compose file, set the image to:
 
 ```yaml
-image: ghcr.io/ganitam/listmonk:latest
+image: YOUR_DOCKERHUB_USERNAME/listmonk:latest
 ```
 
 Then update the app without removing its database volume:
@@ -49,6 +52,4 @@ docker compose up -d app
 
 To deploy an exact build instead of the moving `latest` tag, use the `sha-...` tag shown in the successful workflow run.
 
-## Publishing your changes
-
-Make your changes, then merge or push them to `main`. The workflow runs automatically. If you want to start it yourself, open **Actions** → **Publish Linux ARM64 image** → **Run workflow**. A run from `main` updates `latest`; a run from another branch publishes only its commit-specific tag.
+If you want to start a build yourself, open **Actions** → **Publish Linux ARM64 image** → **Run workflow**. A run from `main` updates `latest`; a run from another branch publishes only its commit-specific tag.
