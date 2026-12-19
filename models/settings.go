@@ -140,6 +140,16 @@ type Settings struct {
 		MaxMsgRetries int    `json:"max_msg_retries"`
 	} `json:"messengers"`
 
+	Resend []struct {
+		UUID     string `json:"uuid"`
+		Enabled  bool   `json:"enabled"`
+		Name     string `json:"name"`
+		RootURL  string `json:"root_url"`
+		APIKey   string `json:"api_key,omitempty"`
+		MaxConns int    `json:"max_conns"`
+		Timeout  string `json:"timeout"`
+	} `json:"resend"`
+
 	BounceEnabled        bool `json:"bounce.enabled"`
 	BounceEnableWebhooks bool `json:"bounce.webhooks_enabled"`
 	BounceActions        map[string]struct {

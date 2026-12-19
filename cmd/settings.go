@@ -79,6 +79,9 @@ func maskSettings(s *models.Settings) {
 	for i := range s.Messengers {
 		s.Messengers[i].Password = strings.Repeat(pwdMask, utf8.RuneCountInString(s.Messengers[i].Password))
 	}
+	for i := range s.Resend {
+		s.Resend[i].APIKey = strings.Repeat(pwdMask, utf8.RuneCountInString(s.Resend[i].APIKey))
+	}
 
 	s.UploadS3.AwsSecretAccessKey = strings.Repeat(pwdMask, utf8.RuneCountInString(s.UploadS3.AwsSecretAccessKey))
 	s.BounceSendgrid.Key = strings.Repeat(pwdMask, utf8.RuneCountInString(s.BounceSendgrid.Key))
@@ -314,6 +317,38 @@ func (a *App) prepareSettings(set *models.Settings, cur models.Settings) error {
 		}
 
 		set.Messengers[i].Name = name
+		names[name] = true
+	}
+
+	for i, r := range set.Resend {
+		// UUID to keep track of API key changes, similar to messengers.
+		if r.UUID == "" {
+			set.Resend[i].UUID = uuid.Must(uuid.NewV4()).String()
+		}
+
+		if r.APIKey == "" {
+			for _, c := range cur.Resend {
+				if r.UUID == c.UUID {
+					set.Resend[i].APIKey = c.APIKey
+				}
+			}
+		}
+
+		// An enabled Resend sender without a key would fail on startup.
+		if r.Enabled && set.Resend[i].APIKey == "" {
+			return echo.NewHTTPError(http.StatusBadRequest, a.i18n.T("settings.resend.apiKeyRequired"))
+		}
+
+		name := reAlphaNum.ReplaceAllString(strings.ToLower(r.Name), "")
+		if len(name) == 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, a.i18n.T("settings.resend.invalidName"))
+		}
+		if _, ok := names[name]; ok {
+			return echo.NewHTTPError(http.StatusBadRequest,
+				a.i18n.Ts("settings.duplicateMessengerName", "name", name))
+		}
+
+		set.Resend[i].Name = name
 		names[name] = true
 	}
 
