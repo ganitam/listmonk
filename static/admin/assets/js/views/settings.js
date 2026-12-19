@@ -361,7 +361,7 @@ function component(settings, userRoles, listRoles) {
     addResend() {
       this.form.resend.push({
         enabled: true, name: '', root_url: '', api_key: '',
-        max_conns: 10, timeout: '10s', open: true,
+        max_conns: 10, timeout: '10s', max_msg_retries: 3, rate_limit: 2, open: true,
       });
       this.$nextTick(() => {
         const items = document.querySelectorAll('.resend input[placeholder="myresend"]');

@@ -141,13 +141,15 @@ type Settings struct {
 	} `json:"messengers"`
 
 	Resend []struct {
-		UUID     string `json:"uuid"`
-		Enabled  bool   `json:"enabled"`
-		Name     string `json:"name"`
-		RootURL  string `json:"root_url"`
-		APIKey   string `json:"api_key,omitempty"`
-		MaxConns int    `json:"max_conns"`
-		Timeout  string `json:"timeout"`
+		UUID          string `json:"uuid"`
+		Enabled       bool   `json:"enabled"`
+		Name          string `json:"name"`
+		RootURL       string `json:"root_url"`
+		APIKey        string `json:"api_key,omitempty"`
+		MaxConns      int    `json:"max_conns"`
+		Timeout       string `json:"timeout"`
+		MaxMsgRetries int    `json:"max_msg_retries"`
+		RateLimit     int    `json:"rate_limit"`
 	} `json:"resend"`
 
 	BounceEnabled        bool `json:"bounce.enabled"`

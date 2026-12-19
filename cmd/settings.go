@@ -334,18 +334,13 @@ func (a *App) prepareSettings(set *models.Settings, cur models.Settings) error {
 			}
 		}
 
-		// An enabled Resend sender without a key would fail on startup.
-		if r.Enabled && set.Resend[i].APIKey == "" {
-			return echo.NewHTTPError(http.StatusBadRequest, a.i18n.T("settings.resend.apiKeyRequired"))
-		}
-
 		name := reAlphaNum.ReplaceAllString(strings.ToLower(r.Name), "")
-		if len(name) == 0 {
-			return echo.NewHTTPError(http.StatusBadRequest, a.i18n.T("settings.resend.invalidName"))
-		}
 		if _, ok := names[name]; ok {
 			return echo.NewHTTPError(http.StatusBadRequest,
 				a.i18n.Ts("settings.duplicateMessengerName", "name", name))
+		}
+		if len(name) == 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, a.i18n.T("settings.invalidMessengerName"))
 		}
 
 		set.Resend[i].Name = name

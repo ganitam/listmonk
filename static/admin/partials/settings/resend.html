@@ -52,8 +52,24 @@
 						<div class="row">
 							<div class="col-6">
 								<label data-field>
+									{{ .L.T "settings.resend.rateLimit" }}
+									<input type="number" min="0" max="1000" placeholder="2" x-model.number="item.rate_limit" />
+									<small data-hint>{{ .L.T "settings.resend.rateLimitHelp" }}</small>
+								</label>
+							</div>
+							<div class="col-6">
+								<label data-field>
+									{{ .L.T "globals.fields.retries" }}
+									<input type="number" min="0" max="10" placeholder="3" x-model.number="item.max_msg_retries" />
+									<small data-hint>{{ .L.T "settings.mailserver.retriesHelp" }}</small>
+								</label>
+							</div>
+						</div>
+						<div class="row">
+							<div class="col-6">
+								<label data-field>
 									{{ .L.T "globals.fields.maxConns" }}
-									<input type="number" min="1" max="65535" placeholder="10" x-model.number="item.max_conns" />
+									<input type="number" min="1" max="1000" placeholder="10" x-model.number="item.max_conns" />
 									<small data-hint>{{ .L.T "settings.mailserver.maxConnsHelp" }}</small>
 								</label>
 							</div>
