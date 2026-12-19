@@ -239,5 +239,5 @@ case "${1:-}" in
   logs) cmd_logs ;;
   netcheck) cmd_netcheck ;;
   down) cmd_down ;;
-  *)    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *)    sed -n '2,/resend-test.sh down/p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
