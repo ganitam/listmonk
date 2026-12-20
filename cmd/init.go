@@ -51,6 +51,7 @@ import (
 	"github.com/knadh/listmonk/internal/media/providers/s3"
 	"github.com/knadh/listmonk/internal/messenger/email"
 	"github.com/knadh/listmonk/internal/messenger/postback"
+	"github.com/knadh/listmonk/internal/messenger/resend"
 	"github.com/knadh/listmonk/internal/notifs"
 	"github.com/knadh/listmonk/internal/subimporter"
 	"github.com/knadh/listmonk/internal/urlsign"
@@ -850,6 +851,37 @@ func initPostbackMessengers(ko *koanf.Koanf) []manager.Messenger {
 		out = append(out, p)
 
 		lo.Printf("loaded Postback messenger: %s", name)
+	}
+
+	return out
+}
+
+// initResendMessengers initializes and returns all the enabled Resend
+// HTTP API e-mail messenger backends defined under [[resend]].
+func initResendMessengers(ko *koanf.Koanf) []manager.Messenger {
+	items := ko.Slices("resend")
+	if len(items) == 0 {
+		return nil
+	}
+
+	var out []manager.Messenger
+	for _, item := range items {
+		if !item.Bool("enabled") {
+			continue
+		}
+
+		var o resend.Options
+		if err := item.UnmarshalWithConf("", &o, koanf.UnmarshalConf{Tag: "json"}); err != nil {
+			lo.Fatalf("error reading Resend config: %v", err)
+		}
+
+		r, err := resend.New(o)
+		if err != nil {
+			lo.Fatalf("error initializing Resend messenger %s: %v", o.Name, err)
+		}
+		out = append(out, r)
+
+		lo.Printf("loaded Resend messenger: %s", o.Name)
 	}
 
 	return out

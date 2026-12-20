@@ -1,0 +1,75 @@
+# Throwaway listmonk + Postgres stack for testing the Resend sender.
+# Completely separate from your real listmonk: own database volume, own
+# network, and reachable only from the VPS itself (127.0.0.1:9001).
+# Driven by resend-test.sh, which creates the .env file this reads.
+#
+# NOTE: this VPS is IPv6-only with restrictive outbound rules. The `warp`
+# service runs Cloudflare WARP via seiry/cloudflare-warp-proxy. It uses
+# network_mode: host so it shares the VPS's IPv6 stack and can register
+# with Cloudflare over IPv6 (TCP 443 ::/0 is allowed by the firewall).
+# WARP exposes a SOCKS5 proxy on port 40000. The `app` service routes
+# outbound HTTPS (e.g. to api.resend.com) through that proxy via
+# HTTPS_PROXY, so it can reach Resend even though the host is IPv6-only.
+name: listmonk-resendtest
+
+services:
+  warp:
+    image: seiry/cloudflare-warp-proxy:latest
+    network_mode: host
+    expose:
+      - "40000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsSL", "-x", "socks5h://127.0.0.1:40000", "https://www.cloudflare.com/cdn-cgi/trace"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    image: ${LISTMONK_IMAGE:?set by resend-test.sh}
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+      warp:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${PORT:-9001}:9000"
+    command: [sh, -c, "./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && ./listmonk --config ''"]
+    environment:
+      LISTMONK_app__address: 0.0.0.0:9000
+      LISTMONK_db__user: listmonk
+      LISTMONK_db__password: ${DB_PASSWORD}
+      LISTMONK_db__database: listmonk
+      LISTMONK_db__host: db
+      LISTMONK_db__port: 5432
+      LISTMONK_db__ssl_mode: disable
+      TZ: Etc/UTC
+      LISTMONK_ADMIN_USER: ${ADMIN_USER}
+      LISTMONK_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      LISTMONK_ADMIN_API_USER: ${API_USER}
+      # Route outbound HTTPS (Resend API) through Cloudflare WARP SOCKS5 proxy.
+      # WARP uses network_mode: host, so from the app container reach it via
+      # the Docker host gateway. Internal traffic (db, localhost) stays direct.
+      HTTPS_PROXY: socks5://host-gateway:40000
+      NO_PROXY: db,localhost,127.0.0.1,::1
+    extra_hosts:
+      - "host-gateway:host-gateway"
+
+  db:
+    image: postgres:18-alpine
+    restart: "no"
+    environment:
+      POSTGRES_USER: listmonk
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: listmonk
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U listmonk"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      # Postgres 18+ images keep data in a versioned subfolder, so mount the parent.
+      - testdata:/var/lib/postgresql
+
+volumes:
+  testdata:

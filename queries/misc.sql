@@ -8,9 +8,10 @@ SELECT data FROM mat_dashboard_counts;
 SELECT JSON_OBJECT_AGG(key, value) AS settings FROM (SELECT * FROM settings ORDER BY key) t;
 
 -- name: update-settings
-UPDATE settings AS s SET value = c.value
-    -- For each key in the incoming JSON map, update the row with the key and its value.
-    FROM(SELECT * FROM JSONB_EACH($1)) AS c(key, value) WHERE s.key = c.key;
+INSERT INTO settings (key, value)
+    -- For each key in the incoming JSON map, insert or update the row with the key and its value.
+    SELECT c.key, c.value FROM JSONB_EACH($1) AS c(key, value)
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 
 -- name: update-settings-by-key
 UPDATE settings SET value = $2, updated_at = NOW() WHERE key = $1;

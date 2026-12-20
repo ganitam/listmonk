@@ -67,6 +67,10 @@ function component(settings, userRoles, listRoles) {
     // Messengers render as collapsible accordions too.
     (d.messengers || []).forEach((m, i) => { m.open = !!openState.messengers?.[i]; });
 
+    // Resend senders, also accordions.
+    d.resend ||= [];
+    d.resend.forEach((r, i) => { r.open = !!openState.resend?.[i]; });
+
     // One sender per line.
     d['app.from_email'] = (d['app.from_email'] || []).join('\n');
 
@@ -353,6 +357,26 @@ function component(settings, userRoles, listRoles) {
     },
 
     // ===============
+    // Resend.
+    addResend() {
+      this.form.resend.push({
+        enabled: true, name: '', root_url: '', api_key: '',
+        max_conns: 10, timeout: '10s', max_msg_retries: 3, rate_limit: 2, open: true,
+      });
+      this.$nextTick(() => {
+        const items = document.querySelectorAll('.resend input[placeholder="myresend"]');
+        items[items.length - 1]?.focus();
+      });
+    },
+
+    async removeResend(n) {
+      if (!(await u.confirm())) {
+        return;
+      }
+      this.form.resend.splice(n, 1);
+    },
+
+    // ===============
     // Submit.
     async onSubmit() {
       // Jump to the first invalid control if there's one.
@@ -424,6 +448,14 @@ function component(settings, userRoles, listRoles) {
           form.messengers[i].password = '';
         } else if (hasDummy(form.messengers[i].password)) {
           dummy = `messenger #${i + 1}`;
+        }
+      }
+
+      for (let i = 0; i < form.resend.length; i += 1) {
+        if (isDummy(form.resend[i].api_key)) {
+          form.resend[i].api_key = '';
+        } else if (hasDummy(form.resend[i].api_key)) {
+          dummy = `resend #${i + 1}`;
         }
       }
 
