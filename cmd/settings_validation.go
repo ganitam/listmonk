@@ -20,6 +20,7 @@ import (
 
 	"github.com/gofrs/uuid/v5"
 	"github.com/knadh/koanf/v2"
+	"github.com/knadh/listmonk/internal/messenger/restapi"
 	"github.com/knadh/listmonk/models"
 	"github.com/labstack/echo/v5"
 	"golang.org/x/net/idna"
@@ -311,20 +312,22 @@ func validateSettings(s models.Settings) error {
 		}
 	}
 
-	// Resend.
+	// REST API senders.
 	clear(seen)
-	for i, v := range s.Resend {
-		p := fmt.Sprintf("resend[%d].", i)
+	for i, v := range s.RESTAPI {
+		p := fmt.Sprintf("rest_api[%d].", i)
+		enum(v.Provider, p+"provider", append([]string{""}, restapi.Providers()...)...)
 		uuid(v.UUID, p+"uuid")
 		text(v.Name, p+"name", true)
 		text(v.APIKey, p+"api_key", v.Enabled)
 
-		// The URL is optional and defaults to the public Resend API.
+		// The URL is optional and defaults to the provider's public API.
 		check(v.RootURL == "" || settingsURL(v.RootURL, false), p+"root_url", "must be an HTTP(S) URL")
 
 		check(v.MaxConns >= 0 && v.MaxConns <= 1000, p+"max_conns", "must be between 0 and 1000")
 		check(v.MaxMsgRetries >= 0 && v.MaxMsgRetries <= 10, p+"max_msg_retries", "must be between 0 and 10")
 		check(v.RateLimit >= 0 && v.RateLimit <= 1000, p+"rate_limit", "must be between 0 and 1000 (0 disables the limit)")
+		check(v.BatchSize >= 0 && v.BatchSize <= 1000, p+"batch_size", "must be between 0 and 1000 (0 disables batching)")
 		if v.Enabled || v.Timeout != "" {
 			duration(v.Timeout, p+"timeout", time.Second, time.Minute)
 		}
@@ -551,7 +554,7 @@ func settingsWithKey(cur models.Settings, key string, value json.RawMessage) (mo
 		switch key {
 		// Array values.
 		case "app.from_email", "app.notify_emails", "privacy.exportable", "privacy.domain_blocklist",
-			"privacy.domain_allowlist", "security.trusted_urls", "upload.extensions", "smtp", "messengers", "resend", "bounce.mailboxes":
+			"privacy.domain_allowlist", "security.trusted_urls", "upload.extensions", "smtp", "messengers", "rest_api", "resend", "bounce.mailboxes":
 			value = json.RawMessage("[]")
 		default:
 			return models.Settings{}, fmt.Errorf("%s: must not be null", key)

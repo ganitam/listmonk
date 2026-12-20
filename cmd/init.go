@@ -51,7 +51,7 @@ import (
 	"github.com/knadh/listmonk/internal/media/providers/s3"
 	"github.com/knadh/listmonk/internal/messenger/email"
 	"github.com/knadh/listmonk/internal/messenger/postback"
-	"github.com/knadh/listmonk/internal/messenger/resend"
+	"github.com/knadh/listmonk/internal/messenger/restapi"
 	"github.com/knadh/listmonk/internal/notifs"
 	"github.com/knadh/listmonk/internal/subimporter"
 	"github.com/knadh/listmonk/internal/urlsign"
@@ -856,10 +856,17 @@ func initPostbackMessengers(ko *koanf.Koanf) []manager.Messenger {
 	return out
 }
 
-// initResendMessengers initializes and returns all the enabled Resend
-// HTTP API e-mail messenger backends defined under [[resend]].
-func initResendMessengers(ko *koanf.Koanf) []manager.Messenger {
-	items := ko.Slices("resend")
+// initRESTMessengers initializes and returns all the enabled REST API
+// e-mail messenger backends (Resend etc.) defined under rest_api. Senders
+// saved under the legacy "resend" key are loaded as provider "resend", unless
+// rest_api has been saved since.
+func initRESTMessengers(ko *koanf.Koanf) []manager.Messenger {
+	items := ko.Slices("rest_api")
+	legacy := false
+	if len(items) == 0 {
+		items = ko.Slices("resend")
+		legacy = true
+	}
 	if len(items) == 0 {
 		return nil
 	}
@@ -870,18 +877,21 @@ func initResendMessengers(ko *koanf.Koanf) []manager.Messenger {
 			continue
 		}
 
-		var o resend.Options
+		var o restapi.Options
 		if err := item.UnmarshalWithConf("", &o, koanf.UnmarshalConf{Tag: "json"}); err != nil {
-			lo.Fatalf("error reading Resend config: %v", err)
+			lo.Fatalf("error reading REST API messenger config: %v", err)
+		}
+		if legacy || o.Provider == "" {
+			o.Provider = restapi.ProviderResend
 		}
 
-		r, err := resend.New(o)
+		r, err := restapi.New(o)
 		if err != nil {
-			lo.Fatalf("error initializing Resend messenger %s: %v", o.Name, err)
+			lo.Fatalf("error initializing REST API messenger %s: %v", o.Name, err)
 		}
 		out = append(out, r)
 
-		lo.Printf("loaded Resend messenger: %s", o.Name)
+		lo.Printf("loaded REST API messenger: %s (%s)", o.Name, o.Provider)
 	}
 
 	return out

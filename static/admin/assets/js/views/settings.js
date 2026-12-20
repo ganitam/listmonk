@@ -67,9 +67,10 @@ function component(settings, userRoles, listRoles) {
     // Messengers render as collapsible accordions too.
     (d.messengers || []).forEach((m, i) => { m.open = !!openState.messengers?.[i]; });
 
-    // Resend senders, also accordions.
-    d.resend ||= [];
-    d.resend.forEach((r, i) => { r.open = !!openState.resend?.[i]; });
+    // REST API senders, also accordions.
+    d.rest_api ||= [];
+    d.rest_api.forEach((r, i) => { r.open = !!openState.rest_api?.[i]; r.provider ||= 'resend'; });
+    delete d.resend; // Legacy key. The backend converts it to rest_api.
 
     // One sender per line.
     d['app.from_email'] = (d['app.from_email'] || []).join('\n');
@@ -357,23 +358,27 @@ function component(settings, userRoles, listRoles) {
     },
 
     // ===============
-    // Resend.
-    addResend() {
-      this.form.resend.push({
-        enabled: true, name: '', root_url: '', api_key: '',
-        max_conns: 10, timeout: '10s', max_msg_retries: 3, rate_limit: 2, open: true,
+    // REST API senders.
+    rootURLPlaceholder(provider) {
+      return { resend: 'https://api.resend.com' }[provider] || '';
+    },
+
+    addRESTAPI() {
+      this.form.rest_api.push({
+        enabled: true, provider: 'resend', name: '', root_url: '', api_key: '',
+        max_conns: 10, timeout: '10s', max_msg_retries: 3, rate_limit: 2, batch_size: 0, open: true,
       });
       this.$nextTick(() => {
-        const items = document.querySelectorAll('.resend input[placeholder="myresend"]');
+        const items = document.querySelectorAll('.rest-api input[placeholder="my-sender"]');
         items[items.length - 1]?.focus();
       });
     },
 
-    async removeResend(n) {
+    async removeRESTAPI(n) {
       if (!(await u.confirm())) {
         return;
       }
-      this.form.resend.splice(n, 1);
+      this.form.rest_api.splice(n, 1);
     },
 
     // ===============
@@ -451,11 +456,11 @@ function component(settings, userRoles, listRoles) {
         }
       }
 
-      for (let i = 0; i < form.resend.length; i += 1) {
-        if (isDummy(form.resend[i].api_key)) {
-          form.resend[i].api_key = '';
-        } else if (hasDummy(form.resend[i].api_key)) {
-          dummy = `resend #${i + 1}`;
+      for (let i = 0; i < form.rest_api.length; i += 1) {
+        if (isDummy(form.rest_api[i].api_key)) {
+          form.rest_api[i].api_key = '';
+        } else if (hasDummy(form.rest_api[i].api_key)) {
+          dummy = `rest api #${i + 1}`;
         }
       }
 

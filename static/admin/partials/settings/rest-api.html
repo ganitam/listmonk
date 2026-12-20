@@ -1,7 +1,7 @@
-{{ define "settings-resend" -}}
-<div class="mb-6 settings-items resend" data-keywords="resend email transactional api http sender provider mail" x-show="form.resend.length > 0">
-	<template x-for="(item, n) in form.resend" :key="n">
-		<details class="repeat-block" :open="item.open" @toggle="setOpen('resend', n, $event.target.open)">
+{{ define "settings-rest-api" -}}
+<div class="mb-6 settings-items rest-api" data-keywords="rest api resend email transactional api http sender provider mail" x-show="form.rest_api.length > 0">
+	<template x-for="(item, n) in form.rest_api" :key="n">
+		<details class="repeat-block" :open="item.open" @toggle="setOpen('rest_api', n, $event.target.open)">
 			<summary>
 				<div class="row">
 					<div class="col-5">
@@ -16,7 +16,7 @@
 								<input type="checkbox" role="switch" x-model="item.enabled" />
 								{{ .L.T "globals.terms.enabled" }}
 							</label>
-							<button type="button" class="outline small" data-variant="danger" @click.stop.prevent="removeResend(n)">
+							<button type="button" class="outline small" data-variant="danger" @click.stop.prevent="removeRESTAPI(n)">
 								{{ Icon "trash-2" }} {{ .L.T "globals.buttons.delete" }}
 							</button>
 						</div>
@@ -30,21 +30,29 @@
 						<legend>{{ .L.T "globals.terms.messenger" }}</legend>
 
 						<label data-field>
+							{{ .L.T "settings.restapi.provider" }}
+							<select x-model="item.provider">
+								<option value="resend">Resend</option>
+							</select>
+							<small data-hint>{{ .L.T "settings.restapi.providerHelp" }}</small>
+						</label>
+
+						<label data-field>
 							{{ .L.T "globals.fields.name" }}
-							<input maxlength="200" placeholder="myresend" x-model="item.name" />
-							<small data-hint>{{ .L.T "settings.resend.nameHelp" }}</small>
+							<input maxlength="200" placeholder="my-sender" x-model="item.name" />
+							<small data-hint>{{ .L.T "settings.restapi.nameHelp" }}</small>
 						</label>
 
 						<label data-field>
 							{{ .L.T "globals.terms.url" }}
-							<input type="url" pattern="https?://.*" maxlength="200" placeholder="https://api.resend.com" x-model="item.root_url" />
-							<small data-hint>{{ .L.T "settings.resend.urlHelp" }}</small>
+							<input type="url" pattern="https?://.*" maxlength="200" :placeholder="rootURLPlaceholder(item.provider)" x-model="item.root_url" />
+							<small data-hint>{{ .L.T "settings.restapi.urlHelp" }}</small>
 						</label>
 
 						<label data-field>
-							{{ .L.T "settings.resend.apiKey" }}
-							<input type="password" maxlength="200" placeholder="re_xxxxxxxxx" x-model="item.api_key" />
-							<small data-hint>{{ .L.T "settings.resend.apiKeyHelp" }} {{ .L.T "globals.messages.passwordChange" }}</small>
+							{{ .L.T "settings.restapi.apiKey" }}
+							<input type="password" maxlength="200" placeholder="API key" x-model="item.api_key" />
+							<small data-hint>{{ .L.T "settings.restapi.apiKeyHelp" }} {{ .L.T "globals.messages.passwordChange" }}</small>
 						</label>
 					</fieldset>
 					<fieldset class="card">
@@ -52,9 +60,9 @@
 						<div class="row">
 							<div class="col-6">
 								<label data-field>
-									{{ .L.T "settings.resend.rateLimit" }}
+									{{ .L.T "settings.restapi.rateLimit" }}
 									<input type="number" min="0" max="1000" placeholder="2" x-model.number="item.rate_limit" />
-									<small data-hint>{{ .L.T "settings.resend.rateLimitHelp" }}</small>
+									<small data-hint>{{ .L.T "settings.restapi.rateLimitHelp" }}</small>
 								</label>
 							</div>
 							<div class="col-6">
@@ -68,16 +76,25 @@
 						<div class="row">
 							<div class="col-6">
 								<label data-field>
+									{{ .L.T "settings.restapi.batchSize" }}
+									<input type="number" min="0" max="1000" placeholder="0" x-model.number="item.batch_size" />
+									<small data-hint>{{ .L.T "settings.restapi.batchSizeHelp" }}</small>
+								</label>
+							</div>
+							<div class="col-6">
+								<label data-field>
 									{{ .L.T "globals.fields.maxConns" }}
 									<input type="number" min="1" max="1000" placeholder="10" x-model.number="item.max_conns" />
 									<small data-hint>{{ .L.T "settings.mailserver.maxConnsHelp" }}</small>
 								</label>
 							</div>
+						</div>
+						<div class="row">
 							<div class="col-6">
 								<label data-field>
-									{{ .L.T "settings.resend.timeout" }}
+									{{ .L.T "settings.restapi.timeout" }}
 									<input maxlength="10" placeholder="10s" x-model="item.timeout" />
-									<small data-hint>{{ .L.T "settings.resend.timeoutHelp" }}</small>
+									<small data-hint>{{ .L.T "settings.restapi.timeoutHelp" }}</small>
 								</label>
 							</div>
 						</div>
@@ -88,7 +105,7 @@
 	</template>
 </div>
 
-<button type="button" data-variant="primary" class="btn-new" @click="addResend">
+<button type="button" data-variant="primary" class="btn-new" @click="addRESTAPI">
 	{{ Icon "plus" }} {{ .L.T "globals.buttons.addNew" }}
 </button>
 {{- end }}
