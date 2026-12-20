@@ -4,17 +4,18 @@
 # Driven by resend-test.sh, which creates the .env file this reads.
 #
 # NOTE: this VPS is IPv6-only with restrictive outbound rules. The `warp`
-# service runs Cloudflare WARP via seiry/cloudflare-warp-proxy, connecting
-# to Cloudflare WARP relays on TCP/UDP 7844 (allowed by the VPS firewall
-# to 2606:4700:a0::/48 and 2606:4700:a8::/48). WARP exposes a SOCKS5
-# proxy on port 40000. The `app` service routes outbound HTTPS (e.g. to
-# api.resend.com) through that proxy via HTTPS_PROXY, so it can reach
-# Resend even though the host is IPv6-only.
+# service runs Cloudflare WARP via seiry/cloudflare-warp-proxy. It uses
+# network_mode: host so it shares the VPS's IPv6 stack and can register
+# with Cloudflare over IPv6 (TCP 443 ::/0 is allowed by the firewall).
+# WARP exposes a SOCKS5 proxy on port 40000. The `app` service routes
+# outbound HTTPS (e.g. to api.resend.com) through that proxy via
+# HTTPS_PROXY, so it can reach Resend even though the host is IPv6-only.
 name: listmonk-resendtest
 
 services:
   warp:
     image: seiry/cloudflare-warp-proxy:latest
+    network_mode: host
     expose:
       - "40000"
     healthcheck:
@@ -47,9 +48,12 @@ services:
       LISTMONK_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       LISTMONK_ADMIN_API_USER: ${API_USER}
       # Route outbound HTTPS (Resend API) through Cloudflare WARP SOCKS5 proxy.
-      # Internal traffic (db, localhost) stays direct.
-      HTTPS_PROXY: socks5://warp:40000
+      # WARP uses network_mode: host, so from the app container reach it via
+      # the Docker host gateway. Internal traffic (db, localhost) stays direct.
+      HTTPS_PROXY: socks5://host-gateway:40000
       NO_PROXY: db,localhost,127.0.0.1,::1
+    extra_hosts:
+      - "host-gateway:host-gateway"
 
   db:
     image: postgres:18-alpine
