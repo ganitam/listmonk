@@ -4,7 +4,7 @@
 
 listmonk can send e-mails through the HTTP API of a transactional e-mail service instead of SMTP. Add one or more senders under *Settings -> REST API Send*, choose the provider, then pick the sender by name on a campaign, or in the `messenger` field of a [transactional](apis/transactional.md) request. It appears in the campaign messenger list alongside `email` and any custom messengers.
 
-Supported providers: Resend, useSend, Plunk, Postal, Oracle Cloud (OCI) Email Delivery. Each sender is its own entry in the list (like SMTP servers), so any number of senders of any provider can be added; use the "+ provider" buttons to add one.
+Supported providers: Resend, useSend, Plunk, Postal, Reloop, Freesend, FreeResend, Oracle Cloud (OCI) Email Delivery. Each sender is its own entry in the list (like SMTP servers), so any number of senders of any provider can be added; use the "+ provider" buttons to add one.
 
 | Field | Description |
 |:------|:------------|
@@ -41,6 +41,18 @@ At Resend's default 2 requests/sec limit, batches of 100 allow around 200 e-mail
 ### Postal
 
 [Postal](https://docs.postalserver.io) is self-hosted, so the **URL is required** (eg: `https://postal.example.com`). The API key is a server API credential of type API. The From address must belong to a domain verified on that server. Postal reports errors in a 200 response; listmonk treats them as failed sends. The campaign UUID is sent as Postal's message tag. To process bounces, configure Postal to deliver them, see its webhook docs (there is no listmonk webhook handler for Postal yet).
+
+### Reloop
+
+[Reloop](https://reloop.sh): use an API key (`rl_...`), sent in the `x-api-key` header. Headers, tags (campaign and subscriber UUIDs), attachments and idempotent retries are supported. There is no batch endpoint used.
+
+### Freesend and FreeResend (self-hosted)
+
+Two small open source HTTP APIs that you host yourself, so the **URL is required**: [Freesend](https://github.com/mokshablr/Freesend) (in front of your own SMTP server; endpoint `/api/send-email`) and [FreeResend](https://github.com/eibrahim/freeresend) (in front of AWS SES; endpoint `/api/emails`). Their APIs have limits that listmonk can't work around:
+
+- Neither accepts custom headers, so the `List-Unsubscribe` headers (one-click unsubscribe) are not sent. Prefer SMTP or another provider for large campaigns to the public.
+- FreeResend only accepts bare e-mail addresses, so the display name of the From address is dropped.
+- Neither has a batch endpoint or idempotency keys, so a retry after a lost response can very rarely deliver a message twice.
 
 ### Oracle Cloud (OCI) Email Delivery
 
@@ -106,3 +118,7 @@ Following is a list of HTTP messenger servers that connect to various backends.
 | [listmonk-novu-messenger](https://github.com/Codepowercode/listmonk-novu-messenger)  | Novu             |
 | [listmonk-push-messenger](https://github.com/shyamkrishna21/listmonk-push-messenger) | Google FCM       |
 | [listmonk-resend](https://github.com/derekantrican/listmonk-resend)                  | Resend           |
+
+### Not supported: Notifuse
+
+[Notifuse](https://github.com/Notifuse/notifuse) was evaluated and has no sender here. Its transactional API only triggers a pre-defined notification (by ID, with data for its template) to a contact, and the sender comes from the integration. It can't send a message with listmonk's own subject and rendered body, so it doesn't fit a sender that delivers what listmonk has already rendered.

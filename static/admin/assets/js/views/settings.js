@@ -29,6 +29,9 @@ const restProviders = {
   usesend: { label: 'useSend', url: 'https://app.usesend.com/api', batch: true, rate: 0, extra: [] },
   plunk: { label: 'Plunk', url: 'https://next-api.useplunk.com', batch: false, rate: 0, extra: [] },
   postal: { label: 'Postal (self-hosted)', url: 'https://postal.example.com (required)', batch: false, rate: 0, extra: [] },
+  reloop: { label: 'Reloop', url: 'https://reloop.sh', batch: false, rate: 0, extra: [] },
+  freesend: { label: 'Freesend (self-hosted)', url: 'https://freesend.example.com (required)', batch: false, rate: 0, extra: [] },
+  freeresend: { label: 'FreeResend (self-hosted)', url: 'https://freeresend.example.com (required)', batch: false, rate: 0, extra: [] },
   oci: {
     label: 'Oracle Cloud (OCI) Email Delivery',
     url: 'https://cell0.submit.email.<region>.oci.oraclecloud.com',
