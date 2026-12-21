@@ -4,7 +4,7 @@
 
 listmonk can send e-mails through the HTTP API of a transactional e-mail service instead of SMTP. Add one or more senders under *Settings -> REST API Send*, choose the provider, then pick the sender by name on a campaign, or in the `messenger` field of a [transactional](apis/transactional.md) request. It appears in the campaign messenger list alongside `email` and any custom messengers.
 
-Supported providers: Resend.
+Supported providers: Resend, Oracle Cloud (OCI) Email Delivery. Each sender is its own entry in the list (like SMTP servers), so any number of senders of any provider can be added; use the "+ provider" buttons to add one.
 
 | Field | Description |
 |:------|:------------|
@@ -29,6 +29,16 @@ Things to know:
 With a batch size above 1, messages are grouped into one API request. A message waits at most about 250 ms for its batch to fill. Each message still gets its own result, so campaign error counts stay accurate. Batches only fill as fast as messages are sent in parallel, so set *Settings -> Performance -> Concurrency* to at least the batch size. Messages with attachments are sent individually. If a provider rejects a batch as invalid, the messages are re-sent one by one, so a single bad message does not fail the rest. A batch that fails with a temporary error is retried as a whole.
 
 At Resend's default 2 requests/sec limit, batches of 100 allow around 200 e-mails/sec instead of 2.
+
+### Oracle Cloud (OCI) Email Delivery
+
+Uses the [HTTPS submission API](https://docs.oracle.com/en-us/iaas/Content/Email/Concepts/email-submission-using-https.htm) (`SubmitEmail`, and `SubmitRawEmail` for messages with attachments). Requests are signed with an IAM user's [API signing key](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/credentials.htm).
+
+- Fill in the region, tenancy OCID, user OCID, the key's fingerprint, the compartment OCID that holds your Approved Senders, and paste the private key (PEM, without a passphrase) as the API key. The key is stored in the database and never shown again.
+- The From address of every message must be an Approved Sender in that compartment, and the user needs a policy allowing it to submit e-mail in the compartment (see the Email Delivery docs).
+- The URL defaults to `https://cell0.submit.email.<region>.oci.oraclecloud.com`. If the *Public Endpoint* on the Email Delivery > Configuration page of the console differs, enter that as the URL.
+- OCI has no batch endpoint, so *Batch size* doesn't apply. Check your account's sending rate limit and set *Rate limit* accordingly (0 = unlimited).
+- Attachments and inline images are sent as a MIME message. OCI sets the bounce address and handles bounces and complaints itself (suppression list), so there is no listmonk bounce webhook for OCI.
 
 ### Resend
 

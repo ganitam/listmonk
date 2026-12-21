@@ -223,6 +223,9 @@ type RESTAPISender struct {
 	MaxMsgRetries int    `json:"max_msg_retries"`
 	RateLimit     int    `json:"rate_limit"`
 	BatchSize     int    `json:"batch_size"`
+
+	// Provider specific settings (eg: OCI region and account IDs).
+	Extra map[string]string `json:"extra"`
 }
 
 // MigrateLegacyResend moves senders saved under the legacy "resend" settings

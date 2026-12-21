@@ -59,12 +59,25 @@ type Options struct {
 	// BatchSize is the max number of messages sent in one API request, for
 	// providers that support batches. 0 or 1 disables batching.
 	BatchSize int `json:"batch_size"`
+
+	// Extra holds provider specific settings (eg: region, account IDs).
+	Extra map[string]string `json:"extra"`
 }
 
-// Request is a single JSON POST to the provider's API.
+// Request is a single POST to the provider's API. ContentType defaults to
+// application/json.
 type Request struct {
-	Path string
-	Body []byte
+	Path        string
+	Body        []byte
+	ContentType string
+	Header      map[string]string
+}
+
+// Signer is implemented by backends that sign the whole request (method,
+// URL, headers and body), eg: Oracle Cloud. It is called after all headers
+// are set, once per attempt.
+type Signer interface {
+	Sign(req *http.Request, body []byte) error
 }
 
 // Backend is implemented by every supported provider.
@@ -102,13 +115,23 @@ type Factory func(o Options) (Backend, error)
 var (
 	regMu    sync.RWMutex
 	registry = map[string]Factory{}
+	extras   = map[string][]string{}
 )
 
-// Register makes a provider available under the given name.
-func Register(name string, f Factory) {
+// Register makes a provider available under the given name. requiredExtra
+// lists the Options.Extra keys the provider needs.
+func Register(name string, f Factory, requiredExtra ...string) {
 	regMu.Lock()
 	registry[name] = f
+	extras[name] = requiredExtra
 	regMu.Unlock()
+}
+
+// RequiredExtra returns the Extra settings the provider requires.
+func RequiredExtra(provider string) []string {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	return extras[provider]
 }
 
 // Providers returns the names of all registered providers, sorted.
@@ -321,11 +344,23 @@ func (m *Messenger) doRequest(r Request, idemKey string) (time.Duration, error) 
 	if err != nil {
 		return 0, &apiError{msg: fmt.Sprintf("%s: %v", name, err), permanent: true}
 	}
-	req.Header.Set("Content-Type", "application/json")
+	ct := r.ContentType
+	if ct == "" {
+		ct = "application/json"
+	}
+	req.Header.Set("Content-Type", ct)
 	req.Header.Set("User-Agent", userAgent)
+	for k, v := range r.Header {
+		req.Header.Set(k, v)
+	}
 	m.b.Auth(req.Header, m.o.APIKey)
 	if h := m.b.IdempotencyHeader(); h != "" && idemKey != "" {
 		req.Header.Set(h, idemKey)
+	}
+	if s, ok := m.b.(Signer); ok {
+		if err := s.Sign(req, r.Body); err != nil {
+			return 0, &apiError{msg: fmt.Sprintf("%s: signing request: %v", name, err), permanent: true}
+		}
 	}
 
 	resp, err := m.c.Do(req)
