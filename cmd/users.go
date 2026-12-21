@@ -528,7 +528,7 @@ func (a *App) RequestEmailChange(c *echo.Context) error {
 		Email:     req.Email,
 		IP:        c.RealIP(),
 		UserAgent: c.Request().UserAgent(),
-		VerifyURL: fmt.Sprintf("%s/admin/verify-email?token=%s", a.urlCfg.RootURL, token),
+		VerifyURL: fmt.Sprintf("%s/admin/verify-email?token=%s", a.urlCfg.AdminURL, token), // fork: admin host
 	}
 	if err := notifs.Notify([]string{req.Email}, a.i18n.T("email.emailChange.subject"), notifs.TplVerifyEmail, data, nil); err != nil {
 		tmptokens.Delete(key)

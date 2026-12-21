@@ -26,6 +26,7 @@ import (
 
 	"github.com/gofrs/uuid/v5"
 	"github.com/knadh/listmonk/internal/i18n"
+	"github.com/knadh/listmonk/internal/tags"
 	"github.com/knadh/listmonk/internal/utils"
 	"github.com/knadh/listmonk/models"
 	"github.com/lib/pq"
@@ -118,6 +119,10 @@ type SessionOpt struct {
 
 	// ID of the user who started the import.
 	UserID int `json:"-"`
+
+	// fork: tags each imported subscriber with the names in the CSV's
+	// "tags" column, inside the import's transaction. nil ignores the column.
+	TagFn func(tx *sql.Tx, subID int, names []string) error `json:"-"`
 }
 
 // Status represents statistics from an ongoing import session.
@@ -136,6 +141,7 @@ type SubReq struct {
 	Lists          []int    `json:"lists"`
 	ListUUIDs      []string `json:"list_uuids"`
 	PreconfirmSubs bool     `json:"preconfirm_subscriptions"`
+	Tags           []string `json:"-"` // fork: the CSV's "tags" column
 }
 
 type importStatusTpl struct {
@@ -155,7 +161,8 @@ var (
 	csvHeaders = map[string]bool{
 		"email":      true,
 		"name":       true,
-		"attributes": true}
+		"attributes": true,
+		"tags":       true} // fork: pipe-separated tag names
 
 	regexCleanStr = regexp.MustCompile("[[:^ascii:]]")
 )
@@ -308,7 +315,6 @@ func (im *Importer) sendNotif(status string) error {
 func (s *Session) Start() {
 	var (
 		tx    *sql.Tx
-		res   sql.Result
 		stmt  *sql.Stmt
 		err   error
 		total = 0
@@ -341,10 +347,28 @@ func (s *Session) Start() {
 			break
 		}
 
+		skipped := false // fork
 		if s.opt.Mode == ModeSubscribe {
-			res, err = stmt.Exec(uu, sub.Email, sub.Name, sub.Attribs, pq.Array(listIDs), s.opt.SubStatus, s.opt.OverwriteUserInfo, s.opt.OverwriteSubStatus, pq.Array(s.opt.PermittedListIDs))
+			// fork: the upsert reports subscribers of other brands whose name and
+			// attributes it left alone. No row: an existing subscriber outside
+			// the permitted lists (upstream's RowsAffected() == 0).
+			var (
+				rUUID string
+				rID   int
+				kept  bool
+			)
+			err = stmt.QueryRow(uu, sub.Email, sub.Name, sub.Attribs, pq.Array(listIDs), s.opt.SubStatus, s.opt.OverwriteUserInfo, s.opt.OverwriteSubStatus, pq.Array(s.opt.PermittedListIDs)).Scan(&rUUID, &rID, &kept)
+			if errors.Is(err, sql.ErrNoRows) {
+				err, skipped = nil, true
+			}
+			if err == nil && kept {
+				s.log.Printf("existing, not overwritten: %s", sub.Email)
+			}
+			if err == nil && !skipped && len(sub.Tags) > 0 && s.opt.TagFn != nil { // fork
+				err = s.opt.TagFn(tx, rID, sub.Tags)
+			}
 		} else if s.opt.Mode == ModeBlocklist {
-			res, err = stmt.Exec(uu, sub.Email, sub.Name, sub.Attribs)
+			_, err = stmt.Exec(uu, sub.Email, sub.Name, sub.Attribs) // fork: no RowsAffected() check (see below)
 		}
 		if err != nil {
 			s.log.Printf("error executing insert: %v", err)
@@ -353,7 +377,7 @@ func (s *Session) Start() {
 		}
 
 		// Skip blocklist queries membership check as the count can be 0.
-		if n, _ := res.RowsAffected(); s.opt.Mode == ModeSubscribe && n == 0 {
+		if s.opt.Mode == ModeSubscribe && skipped { // fork: QueryRow (above)
 			s.log.Printf("skipping '%s': subscriber outside permitted lists", sub.Email)
 			if cur == 0 {
 				tx.Rollback()
@@ -660,6 +684,11 @@ func (s *Session) LoadCSV(srcPath string, delim rune) error {
 			} else {
 				sub.Attribs = attribs
 			}
+		}
+
+		// fork: tag names, "a|b|c".
+		if v := row["tags"]; v != "" {
+			sub.Tags = tags.ParseNames(v, "|")
 		}
 
 		// Send the subscriber to the queue.

@@ -74,7 +74,10 @@ WHERE ($1 = 0 OR id = $1)
     AND (CARDINALITY($2::campaign_status[]) = 0 OR status = ANY($2))
     AND (CARDINALITY($3::VARCHAR(100)[]) = 0 OR $3 <@ tags)
     AND ($4 = '' OR TO_TSVECTOR(CONCAT(name, ' ', subject)) @@ PLAINTO_TSQUERY($4) OR CONCAT(c.name, ' ', c.subject) ILIKE ('%' || $4 || '%'))
-    AND ($5 = '' OR type = $5::campaign_type)
+    -- fork: no type hides sequence step campaigns; 'all' shows every type.
+    AND (CASE WHEN $5 = '' THEN c.type != 'sequence' WHEN $5 = 'all' THEN TRUE ELSE c.type::TEXT = $5 END)
+    -- (fork) Campaigns tagged 'hidden' only show for type 'all' or when filtering by that tag.
+    AND ($5 = 'all' OR 'hidden' = ANY($3::VARCHAR(100)[]) OR NOT ('hidden' = ANY(COALESCE(c.tags, '{}'))))
     -- Get all campaigns or filter by list IDs.
     AND (
         $6 OR EXISTS (
@@ -215,6 +218,8 @@ camps AS (
         AND NOT EXISTS (SELECT 1 FROM invalid WHERE invalid.id = campaigns.id)
     ))
     AND NOT(campaigns.id = ANY($1::INT[]))
+    -- fork: sequence steps are sent by the automation worker.
+    AND campaigns.type != 'sequence'
 ),
 campLists AS (
     -- Get the list_ids and their optin statuses for the campaigns found in the previous step.
@@ -502,9 +507,13 @@ WHERE (
         ELSE ($2 = '' OR TO_TSVECTOR(CONCAT(name, ' ', subject)) @@ PLAINTO_TSQUERY($2) OR CONCAT(c.name, ' ', c.subject) ILIKE ('%' || $2 || '%'))
             AND (COALESCE(CARDINALITY($5::campaign_status[]), 0) = 0 OR status = ANY($5))
             AND (COALESCE(CARDINALITY($6::VARCHAR(100)[]), 0) = 0 OR $6 <@ tags)
-            AND ($7 = '' OR type = $7::campaign_type)
+            AND ($7 = '' OR $7 = 'all' OR type::TEXT = $7)
+            -- (fork) As in query-campaigns, "all matching" skips hidden campaigns unless filtered by that tag or type 'all'.
+            AND ($7 = 'all' OR 'hidden' = ANY(COALESCE($6::VARCHAR(100)[], '{}')) OR NOT ('hidden' = ANY(COALESCE(tags, '{}'))))
     END
 )
+-- fork: sequence step campaigns are deleted with their steps, never here.
+AND c.type != 'sequence'
 -- Get all campaigns or filter by permitted list IDs.
 AND (
     $3 OR (EXISTS (

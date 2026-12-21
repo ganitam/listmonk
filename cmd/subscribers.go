@@ -51,6 +51,10 @@ type subQueryReq struct {
 	SubscriptionStatus string `json:"subscription_status"`
 	SubscriberStatus   string `json:"subscriber_status"`
 	All                bool   `json:"all"`
+
+	TagIDs       []int           `json:"tag_ids"`        // fork: tag filter
+	TargetTagIDs []int           `json:"target_tag_ids"` // fork: tags to add or remove
+	Cond         json.RawMessage `json:"cond"`           // fork: condition filter
 }
 
 // subOptin contains the data that's passed to the double opt-in e-mail template.
@@ -218,7 +222,7 @@ func (a *App) ViewSubscriberBounces(c *echo.Context) error {
 	out.Lists = maskRestrictedLists(user, out.Lists)
 
 	// Get bounces from the DB.
-	bounces, _, err := a.core.QueryBounces(0, out.ID, "", "", "", "", 0, 1000, allLists, bounceListIDs)
+	bounces, _, err := a.queryBounces(c, 0, out.ID, "", "", "", "", 0, 1000, allLists, bounceListIDs) // fork: brand scope
 	if err != nil {
 		return err
 	}
@@ -242,7 +246,7 @@ func (a *App) ViewSubscriberInfo(c *echo.Context) error {
 
 	user := auth.GetUser(c)
 	allLists, listIDs := user.GetPermittedLists(auth.PermTypeGet | auth.PermTypeManage)
-	act, err := a.core.GetSubscriberActivity(out.ID, allLists, listIDs)
+	act, err := a.subscriberActivity(c, out.ID, allLists, listIDs) // fork: brand scope
 	if err != nil {
 		return err
 	}
@@ -253,7 +257,7 @@ func (a *App) ViewSubscriberInfo(c *echo.Context) error {
 		Subscriber: out,
 	}
 
-	data.Charts, err = a.core.GetSubscriberCharts(out.ID, allLists, listIDs)
+	data.Charts, err = a.subscriberCharts(c, out.ID, allLists, listIDs) // fork: brand scope
 	if err != nil {
 		return err
 	}
@@ -330,6 +334,16 @@ func (a *App) getSubscribers(c *echo.Context, listID int) ([]models.Subscriber, 
 		return nil, models.PageProps{}, echo.NewHTTPError(http.StatusForbidden,
 			a.i18n.Ts("globals.messages.permissionDenied", "name", auth.PermSubscribersSqlQuery))
 	}
+	if err := a.checkBrandSQLQuery(c, query); err != nil { // fork
+		return nil, models.PageProps{}, err
+	}
+	filter, err := a.searchFilterParams(params) // fork: tag and condition filter
+	if err != nil {
+		return nil, models.PageProps{}, err
+	}
+	if err := a.applySearchFilter(c, &query, filter); err != nil { // fork
+		return nil, models.PageProps{}, err
+	}
 
 	// Run the DB query.
 	pg := a.pg.NewFromURL(q)
@@ -387,7 +401,7 @@ func (a *App) GetSubscriberActivity(c *echo.Context) error {
 
 	// Fetch the subscriber activity from the DB.
 	allLists, listIDs := user.GetPermittedLists(auth.PermTypeGet | auth.PermTypeManage)
-	out, err := a.core.GetSubscriberActivity(id, allLists, listIDs)
+	out, err := a.subscriberActivity(c, id, allLists, listIDs) // fork: brand scope
 	if err != nil {
 		return err
 	}
@@ -427,6 +441,9 @@ func (a *App) QuerySubscribers(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusForbidden,
 				a.i18n.Ts("globals.messages.permissionDenied", "name", auth.PermSubscribersSqlQuery))
 		}
+		if err := a.checkBrandSQLQuery(c, query); err != nil { // fork
+			return err
+		}
 	}
 
 	var (
@@ -438,8 +455,18 @@ func (a *App) QuerySubscribers(c *echo.Context) error {
 		pg               = a.pg.NewFromURL(c.Request().URL.Query())
 	)
 
+	// fork: tag filter, on a copy so the response echoes the user's query.
+	filtered := query
+	filter, err := a.searchFilterParams(c.QueryParams())
+	if err != nil {
+		return err
+	}
+	if err := a.applySearchFilter(c, &filtered, filter); err != nil {
+		return err
+	}
+
 	// Query subscribers from the DB.
-	res, total, err := a.core.QuerySubscribers(searchStr, query, listIDs, subStatus, subscriberStatus, order, orderBy, pg.Offset, pg.Limit)
+	res, total, err := a.core.QuerySubscribers(searchStr, filtered, listIDs, subStatus, subscriberStatus, order, orderBy, pg.Offset, pg.Limit) // fork: filtered
 	if err != nil {
 		return err
 	}
@@ -492,6 +519,17 @@ func (a *App) ExportSubscribers(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusForbidden,
 				a.i18n.Ts("globals.messages.permissionDenied", "name", auth.PermSubscribersSqlQuery))
 		}
+		if err := a.checkBrandSQLQuery(c, query); err != nil { // fork
+			return err
+		}
+	}
+
+	filter, err := a.searchFilterParams(c.QueryParams()) // fork: tag and condition filter
+	if err != nil {
+		return err
+	}
+	if err := a.applySearchFilter(c, &query, filter); err != nil { // fork
+		return err
 	}
 
 	// Get the batched export iterator.
@@ -510,7 +548,7 @@ func (a *App) ExportSubscribers(c *echo.Context) error {
 	hdr.Set(echo.HeaderContentDisposition, "attachment; filename="+"subscribers.csv")
 	hdr.Set("Content-Transfer-Encoding", "binary")
 	hdr.Set("Cache-Control", "no-cache")
-	if err := wr.Write([]string{"uuid", "email", "name", "attributes", "status", models.FieldCreatedAt, "updated_at"}); err != nil {
+	if err := wr.Write([]string{"uuid", "email", "name", "attributes", "status", models.FieldCreatedAt, "updated_at", "tags"}); err != nil { // fork: tags
 		return err
 	}
 
@@ -524,9 +562,13 @@ func (a *App) ExportSubscribers(c *echo.Context) error {
 			break
 		}
 
+		tags, err := a.exportTags(c, out) // fork
+		if err != nil {
+			return err
+		}
 		for _, r := range out {
 			if err = wr.Write([]string{r.UUID, r.Email, r.Name, r.Attribs, r.Status,
-				r.CreatedAt.Time.String(), r.UpdatedAt.Time.String()}); err != nil {
+				r.CreatedAt.Time.String(), r.UpdatedAt.Time.String(), tags[r.ID]}); err != nil { // fork: tags
 				a.log.Printf("error streaming CSV export: %v", err)
 				return err
 			}
@@ -917,10 +959,17 @@ func (a *App) DeleteSubscribersByQuery(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusForbidden,
 				a.i18n.Ts("globals.messages.permissionDenied", "name", auth.PermSubscribersSqlQuery))
 		}
+		if err := a.checkBrandSQLQuery(c, req.Query); err != nil { // fork
+			return err
+		}
 	}
 
 	// Filter list IDs against the current user's permitted lists.
 	listIDs := user.GetPermittedListIDs(auth.PermTypeManage, req.ListIDs)
+
+	if err := a.applySearchFilter(c, &req.Query, req.forkFilter()); err != nil { // fork: tag and condition filter
+		return err
+	}
 
 	// Delete the subscribers from the DB.
 	if err := a.core.DeleteSubscribersByQuery(req.Search, req.Query, listIDs, req.SubscriptionStatus, req.SubscriberStatus, user.GetPermittedListIDs(auth.PermTypeManage, nil)); err != nil {
@@ -952,10 +1001,17 @@ func (a *App) BlocklistSubscribersByQuery(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusForbidden,
 				a.i18n.Ts("globals.messages.permissionDenied", "name", auth.PermSubscribersSqlQuery))
 		}
+		if err := a.checkBrandSQLQuery(c, req.Query); err != nil { // fork
+			return err
+		}
 	}
 
 	// Filter list IDs against the current user's permitted lists.
 	listIDs := user.GetPermittedListIDs(auth.PermTypeManage, req.ListIDs)
+
+	if err := a.applySearchFilter(c, &req.Query, req.forkFilter()); err != nil { // fork: tag and condition filter
+		return err
+	}
 
 	// Update the subscribers in the DB.
 	if err := a.core.BlocklistSubscribersByQuery(req.Search, req.Query, listIDs, req.SubscriptionStatus, req.SubscriberStatus, user.GetPermittedListIDs(auth.PermTypeManage, nil)); err != nil {
@@ -992,6 +1048,13 @@ func (a *App) ManageSubscriberListsByQuery(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusForbidden,
 				a.i18n.Ts("globals.messages.permissionDenied", "name", auth.PermSubscribersSqlQuery))
 		}
+		if err := a.checkBrandSQLQuery(c, req.Query); err != nil { // fork
+			return err
+		}
+	}
+
+	if err := a.applySearchFilter(c, &req.Query, req.forkFilter()); err != nil { // fork: tag and condition filter
+		return err
 	}
 
 	// Filter lists against the current user's permitted lists.
@@ -1055,7 +1118,7 @@ func (a *App) ExportSubscriberData(c *echo.Context) error {
 
 	user := auth.GetUser(c)
 	allLists, listIDs := user.GetPermittedLists(auth.PermTypeGet | auth.PermTypeManage)
-	_, b, err := a.exportSubscriberData(id, "", a.cfg.Privacy.Exportable, allLists, listIDs)
+	_, b, err := a.exportSubscriberData(user.BrandID(), id, "", a.cfg.Privacy.Exportable, allLists, listIDs) // fork: brand scope
 	if err != nil {
 		a.log.Printf("error exporting subscriber data: %s", err)
 		return echo.NewHTTPError(http.StatusInternalServerError,
@@ -1072,8 +1135,8 @@ func (a *App) ExportSubscriberData(c *echo.Context) error {
 // subscriptions, campaign_views, link_clicks (if they're enabled in the config)
 // and returns a formatted, indented JSON payload. Either takes a numeric id
 // and an empty subUUID or takes 0 and a string subUUID.
-func (a *App) exportSubscriberData(id int, subUUID string, exportables map[string]bool, allLists bool, listIDs []int) (models.SubscriberExportProfile, []byte, error) {
-	data, err := a.core.GetSubscriberProfileForExport(id, subUUID, allLists, listIDs)
+func (a *App) exportSubscriberData(brandID, id int, subUUID string, exportables map[string]bool, allLists bool, listIDs []int) (models.SubscriberExportProfile, []byte, error) { // fork: brandID
+	data, err := a.subscriberExportProfile(brandID, id, subUUID, allLists, listIDs) // fork
 	if err != nil {
 		return data, nil, err
 	}
@@ -1093,7 +1156,11 @@ func (a *App) exportSubscriberData(id int, subUUID string, exportables map[strin
 	}
 
 	// Marshal the data into an indented payload.
-	b, err := json.MarshalIndent(data, "", "  ")
+	withTags, err := a.withExportTags(brandID, id, subUUID, data, exportables) // fork: tags
+	if err != nil {
+		return data, nil, err
+	}
+	b, err := json.MarshalIndent(withTags, "", "  ") // fork: withTags
 	if err != nil {
 		a.log.Printf("error marshalling subscriber export data: %v", err)
 		return data, nil, err
@@ -1105,6 +1172,7 @@ func (a *App) exportSubscriberData(id int, subUUID string, exportables map[strin
 // maskRestrictedLists replaces list names with "*Unknown" in the given lists JSON
 // for lists that the user doesn't have get or manage permissions for.
 func maskRestrictedLists(user auth.User, b types.JSONText) types.JSONText {
+	b = hideOtherBrandLists(user, b) // fork
 	if user.HasPerm(auth.PermListManageAll) || user.HasPerm(auth.PermListGetAll) {
 		return b
 	}
@@ -1143,7 +1211,7 @@ func (a *App) hasSubPerm(u auth.User, types auth.PermType, subIDs []int, require
 	}
 
 	// Check whether the subscribers have the list IDs permitted to the user.
-	res, err := a.core.HasSubscriberLists(subIDs, listIDs, requireAll)
+	res, err := a.hasSubscriberLists(u, subIDs, listIDs, requireAll) // fork: brand view
 	if err != nil {
 		return err
 	}

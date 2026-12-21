@@ -62,6 +62,10 @@ func install(lastVer string, db *sqlx.DB, fs stuffbin.FileSystem, prompt, idempo
 		lo.Fatalf("error migrating DB schema: %v", err)
 	}
 
+	// fork: drops stale fork tables and creates the default brand that the
+	// sample lists below belong to.
+	installForkSchema(db)
+
 	// Load the queries.
 	q := prepareQueries(qMap, db, ko)
 
@@ -76,6 +80,7 @@ func install(lastVer string, db *sqlx.DB, fs stuffbin.FileSystem, prompt, idempo
 
 	// Sample campaign.
 	installCampaign(campTplID, archiveTplID, q)
+	installPinCampaigns(db) // fork
 
 	// Setup admin user optionally.
 	var (
@@ -144,6 +149,7 @@ func installLists(q *models.Queries) (int, int) {
 	var (
 		defList   int
 		optinList int
+		brandID   = installBrandID() // fork
 	)
 	if err := q.CreateList.Get(&defList,
 		uuid.Must(uuid.NewV4()),
@@ -153,6 +159,7 @@ func installLists(q *models.Queries) (int, int) {
 		models.ListStatusActive,
 		pq.StringArray{"test"},
 		"",
+		brandID,
 	); err != nil {
 		lo.Fatalf("error creating list: %v", err)
 	}
@@ -164,6 +171,7 @@ func installLists(q *models.Queries) (int, int) {
 		models.ListStatusActive,
 		pq.StringArray{"test"},
 		"",
+		brandID,
 	); err != nil {
 		lo.Fatalf("error creating list: %v", err)
 	}

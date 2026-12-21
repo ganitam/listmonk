@@ -94,6 +94,7 @@ func (a *App) ViewNewCampaign(c *echo.Context) error {
 		if err != nil {
 			return err
 		}
+		tpls = a.scopeTemplates(c, tpls) // fork
 	}
 
 	// Pre-selected lists from ?list_id query params (filtered by permission).
@@ -172,6 +173,7 @@ func (a *App) ViewCampaign(c *echo.Context) error {
 		if err != nil {
 			return err
 		}
+		tpls = a.scopeTemplates(c, tpls) // fork
 	}
 
 	allLists, err := a.getViewableLists(c)
@@ -258,11 +260,7 @@ func (a *App) getViewCampaigns(c *echo.Context, listIDs ...int) ([]models.Campai
 
 	// Either the user has campaigns:get_all permissions and can view all campaigns,
 	// or the campaigns are filtered by the lists the user has get|manage access to.
-	hasAllPerm := user.HasPerm(auth.PermCampaignsGetAll)
-	var permittedLists []int
-	if !hasAllPerm {
-		hasAllPerm, permittedLists = user.GetPermittedLists(auth.PermTypeGet | auth.PermTypeManage)
-	}
+	hasAllPerm, permittedLists := user.CampaignLists(auth.PermCampaignsGetAll, auth.PermTypeGet|auth.PermTypeManage) // fork: brand scope
 
 	if len(listIDs) > 0 {
 		hasAllPerm, permittedLists = false, listIDs
@@ -291,16 +289,9 @@ func (a *App) GetCampaigns(c *echo.Context) error {
 	// Get the authenticated user.
 	user := auth.GetUser(c)
 
-	var (
-		hasAllPerm     = user.HasPerm(auth.PermCampaignsGetAll)
-		permittedLists []int
-	)
-
-	if !hasAllPerm {
-		// Either the user has campaigns:get_all permissions and can view all campaigns,
-		// or the campaigns are filtered by the lists the user has get|manage access to.
-		hasAllPerm, permittedLists = user.GetPermittedLists(auth.PermTypeGet | auth.PermTypeManage)
-	}
+	// Either the user has campaigns:get_all permissions and can view all campaigns,
+	// or the campaigns are filtered by the lists the user has get|manage access to.
+	hasAllPerm, permittedLists := user.CampaignLists(auth.PermCampaignsGetAll, auth.PermTypeGet|auth.PermTypeManage) // fork: brand scope
 
 	var (
 		pg = a.pg.NewFromURL(c.Request().URL.Query())
@@ -393,6 +384,9 @@ func (a *App) PreviewCampaign(c *echo.Context) error {
 	if contentType == models.CampaignContentTypeVisual || tplID < 1 {
 		tplID = 0
 	}
+	if err := a.checkCampaignUse(id, "", tplID); err != nil { // fork
+		return err
+	}
 
 	// Get the campaign from the DB for previewing with the `template_body` field.
 	camp, err := a.core.GetCampaignForPreview(id, tplID)
@@ -449,6 +443,9 @@ func (a *App) PreviewCampaignArchive(c *echo.Context) error {
 
 	// Fetch the campaign body from the DB.
 	tplID, _ := strconv.Atoi(c.FormValue("template_id"))
+	if err := a.checkCampaignUse(id, "", tplID); err != nil { // fork
+		return err
+	}
 	camp, err := a.core.GetCampaignForPreview(id, tplID)
 	if err != nil {
 		return err
@@ -532,10 +529,17 @@ func (a *App) CreateCampaign(c *echo.Context) error {
 		o.ArchiveTemplateID = o.TemplateID
 	}
 
+	brandID, err := a.campaignBrand(c, o, 0, "") // fork
+	if err != nil {
+		return err
+	}
+	a.brandDefaultTemplate(&o, brandID) // fork
+
 	out, err := a.core.CreateCampaign(o.Campaign, o.ListIDs, o.MediaIDs)
 	if err != nil {
 		return err
 	}
+	a.pinCampaignBrand(out.ID, brandID) // fork
 
 	return c.JSON(http.StatusOK, okResp{out})
 }
@@ -577,6 +581,9 @@ func (a *App) UpdateCampaign(c *echo.Context) error {
 	// Filter lists against the current user's permitted lists.
 	user := auth.GetUser(c)
 	o.ListIDs = user.FilterListsByPerm(auth.PermTypeManage, o.ListIDs)
+	if err := a.stepCampaignFields(id, &o); err != nil { // fork: sequence steps
+		return err
+	}
 
 	if c, err := a.validateCampaignFields(o); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
@@ -584,10 +591,16 @@ func (a *App) UpdateCampaign(c *echo.Context) error {
 		o = c
 	}
 
+	brandID, err := a.campaignBrand(c, o, id, cm.FromEmail) // fork
+	if err != nil {
+		return err
+	}
+
 	out, err := a.core.UpdateCampaign(id, o.Campaign, o.ListIDs, o.MediaIDs)
 	if err != nil {
 		return err
 	}
+	a.pinCampaignBrand(id, brandID) // fork
 
 	return c.JSON(http.StatusOK, okResp{out})
 }
@@ -641,6 +654,9 @@ func (a *App) UpdateCampaignArchive(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return err
 	}
+	if err := a.checkCampaignUse(id, "", req.TemplateID); err != nil { // fork
+		return err
+	}
 
 	if req.ArchiveSlug != "" {
 		// Format the slug to be alpha-numeric-dash.
@@ -681,16 +697,9 @@ func (a *App) DeleteCampaigns(c *echo.Context) error {
 	// Get the authenticated user.
 	user := auth.GetUser(c)
 
-	var (
-		hasAllPerm     = user.HasPerm(auth.PermCampaignsManageAll)
-		permittedLists []int
-	)
-
-	if !hasAllPerm {
-		// Either the user has campaigns:manage_all permissions and can manage all campaigns,
-		// or the campaigns are filtered by the lists the user has manage access to.
-		hasAllPerm, permittedLists = user.GetPermittedLists(auth.PermTypeManage)
-	}
+	// Either the user has campaigns:manage_all permissions and can manage all campaigns,
+	// or the campaigns are filtered by the lists the user has manage access to.
+	hasAllPerm, permittedLists := user.CampaignLists(auth.PermCampaignsManageAll, auth.PermTypeManage) // fork: brand scope
 
 	var (
 		ids   []int
@@ -739,6 +748,9 @@ func (a *App) GetRunningCampaignStats(c *echo.Context) error {
 	// Get the running campaign stats from the DB.
 	out, err := a.core.GetRunningCampaignStats(hasAllPerm, permittedLists)
 	if err != nil {
+		return err
+	}
+	if out, err = a.scopeRunningStats(c, out); err != nil { // fork: brand scope
 		return err
 	}
 
@@ -826,6 +838,9 @@ func (a *App) TestCampaign(c *echo.Context) error {
 
 	// Get the campaign from the DB for previewing.
 	tplID, _ := strconv.Atoi(c.FormValue("template_id"))
+	if err := a.checkCampaignUse(id, req.FromEmail, tplID, int(req.TemplateID.Int)); err != nil { // fork
+		return err
+	}
 	camp, err := a.core.GetCampaignForPreview(id, tplID)
 	if err != nil {
 		return err
@@ -1020,19 +1035,21 @@ func (a *App) checkCampaignPerm(types auth.PermType, id int, c *echo.Context) er
 	user := auth.GetUser(c)
 
 	perm := auth.PermCampaignsGet
+	permAll := auth.PermCampaignsGetAll // fork
 	listPerm := auth.PermTypeGet | auth.PermTypeManage
 	if types&auth.PermTypeGet != 0 {
 		// It's a get request and there's a blanket get all permission.
-		if user.HasPerm(auth.PermCampaignsGetAll) {
+		if user.HasPerm(auth.PermCampaignsGetAll) && !user.BrandScoped() { // fork: brand scope
 			return nil
 		}
 	} else {
 		// It's a manage request and there's a blanket manage_all permission.
-		if user.HasPerm(auth.PermCampaignsManageAll) {
+		if user.HasPerm(auth.PermCampaignsManageAll) && !user.BrandScoped() { // fork: brand scope
 			return nil
 		}
 
 		perm = auth.PermCampaignsManage
+		permAll = auth.PermCampaignsManageAll // fork
 		listPerm = auth.PermTypeManage
 	}
 
@@ -1040,7 +1057,7 @@ func (a *App) checkCampaignPerm(types auth.PermType, id int, c *echo.Context) er
 	// blanket get_all/manage_all list permissions. If yes, then the user can access
 	// all campaigns. If there are no *_all permissions, then ensure that the
 	// campaign belongs to the lists that the user has access to.
-	if hasAllPerm, permittedListIDs := user.GetPermittedLists(listPerm); !hasAllPerm {
+	if hasAllPerm, permittedListIDs := user.CampaignLists(permAll, listPerm); !hasAllPerm { // fork: brand scope
 		if ok, err := a.core.CampaignHasLists(id, permittedListIDs, types&auth.PermTypeGet == 0); err != nil {
 			return err
 		} else if !ok {

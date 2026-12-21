@@ -4,6 +4,7 @@ import { tagAutocomplete, tagNode } from './tag-selector.js';
 import { I18n } from './i18n.js';
 import { register as registerTable } from './table.js';
 import * as u from './utils.js';
+import './fork-sidebar.js'; // fork: the collapsible sidebar
 
 // ==============================
 // Private constants.

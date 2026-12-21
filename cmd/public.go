@@ -95,6 +95,7 @@ type adminTplData struct {
 	ReqDuration        string
 	Data               any
 	L                  *i18n.I18n
+	Fork               forkAdminData // fork: brand switcher
 }
 
 type publicTpl struct {
@@ -160,7 +161,7 @@ func (t *pubTplRenderer) Render(c *echo.Context, w io.Writer, name string, data 
 		name = "admin-public-message"
 	}
 
-	return t.templates.ExecuteTemplate(w, name, tplData{
+	d := tplData{
 		SiteName:            t.SiteName,
 		RootURL:             t.RootURL,
 		LogoURL:             t.LogoURL,
@@ -172,7 +173,10 @@ func (t *pubTplRenderer) Render(c *echo.Context, w io.Writer, name string, data 
 		IndividualTracking:  t.IndividualTracking,
 		Data:                data,
 		L:                   c.Get("app").(*App).i18n,
-	})
+	}
+	applyBrandBranding(c, &d) // fork
+
+	return t.templates.ExecuteTemplate(w, name, d)
 }
 
 // Render executes and renders an admin template for echo.
@@ -182,6 +186,7 @@ func (t *adminTplRenderer) Render(c *echo.Context, w io.Writer, name string, dat
 	if err != nil {
 		return err
 	}
+	fork := app.forkAdminData(c, &configJS) // fork: selected brand
 
 	// Compute request duration.
 	var reqDuration string
@@ -202,6 +207,7 @@ func (t *adminTplRenderer) Render(c *echo.Context, w io.Writer, name string, dat
 		ReqDuration:        reqDuration,
 		Data:               data,
 		L:                  app.i18n,
+		Fork:               fork,
 	})
 }
 
@@ -227,6 +233,7 @@ func (a *App) GetPublicLists(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, a.i18n.T("public.errorFetchingLists"))
 	}
+	lists = publicBrandLists(c, lists) // fork
 
 	type list struct {
 		UUID string `json:"uuid"`
@@ -316,8 +323,9 @@ func (a *App) SubscriptionPage(c *echo.Context) error {
 	// Get the expiry validated by hasSignedURL() and use that again in the preview's signed URLs.
 	expiry := c.Get("linkExpiry").(time.Time)
 
-	unsubURL := fmt.Sprintf(a.urlCfg.UnsubURL, c.Param("campUUID"), subUUID)
-	manageURL := fmt.Sprintf(a.urlCfg.ManageURL, c.Param("campUUID"), subUUID)
+	pu := a.publicURLs(c) // fork: the brand host's links
+	unsubURL := fmt.Sprintf(pu.UnsubURL, c.Param("campUUID"), subUUID)
+	manageURL := fmt.Sprintf(pu.ManageURL, c.Param("campUUID"), subUUID)
 	if lists := (url.Values{"l": c.QueryParams()["l"]}).Encode(); lists != "" {
 		unsubURL += "?" + lists
 		manageURL += "&" + lists
@@ -326,8 +334,8 @@ func (a *App) SubscriptionPage(c *echo.Context) error {
 	// Prepare the public template.
 	out := unsubTpl{
 		Subscriber:       s,
-		UnsubURL:         a.urlCfg.Signer.Sign(unsubURL, expiry),
-		ManageURL:        a.urlCfg.Signer.Sign(manageURL, expiry),
+		UnsubURL:         pu.Signer.Sign(unsubURL, expiry),  // fork: pu
+		ManageURL:        pu.Signer.Sign(manageURL, expiry), // fork: pu
 		publicTpl:        publicTpl{Title: a.i18n.T("public.unsubscribeTitle")},
 		AllowBlocklist:   a.cfg.Privacy.AllowBlocklist,
 		AllowExport:      a.cfg.Privacy.AllowExport,
@@ -345,8 +353,8 @@ func (a *App) SubscriptionPage(c *echo.Context) error {
 	if showManage && out.AllowManage {
 		if authExp, ok := a.urlCfg.Signer.VerifyAuth(c.Request().URL); ok {
 			out.ShowManage = true
-			out.ExportURL = a.urlCfg.Signer.SignAuth(a.urlCfg.RootURL+"/subscription/export/"+subUUID, authExp)
-			out.WipeURL = a.urlCfg.Signer.SignAuth(a.urlCfg.RootURL+"/subscription/wipe/"+subUUID, authExp)
+			out.ExportURL = pu.Signer.SignAuth(pu.RootURL+"/subscription/export/"+subUUID, authExp) // fork: pu
+			out.WipeURL = pu.Signer.SignAuth(pu.RootURL+"/subscription/wipe/"+subUUID, authExp)     // fork: pu
 		} else if c.Request().URL.Query().Has("auth") {
 			// Invalid or expired e-mailed link.
 			return c.Render(http.StatusForbidden, tplMessage,
@@ -373,6 +381,7 @@ func (a *App) SubscriptionPage(c *echo.Context) error {
 
 			out.Subscriptions = append(out.Subscriptions, s)
 		}
+		out.Subscriptions = publicBrandSubscriptions(c, out.Subscriptions) // fork
 	}
 
 	return c.Render(http.StatusOK, "subscription", out)
@@ -518,6 +527,7 @@ func (a *App) OptinPage(c *echo.Context) error {
 		return c.Render(http.StatusInternalServerError, tplMessage,
 			makeMsgTpl(a.i18n.T("globals.terms.error"), "", a.i18n.Ts("public.errorFetchingLists")))
 	}
+	lists, req.ListUUIDs = publicBrandOptinLists(c, lists) // fork
 
 	// There are no lists to confirm.
 	if len(lists) == 0 {
@@ -578,6 +588,7 @@ func (a *App) SubscriptionFormPage(c *echo.Context) error {
 		return c.Render(http.StatusInternalServerError, tplMessage,
 			makeMsgTpl(a.i18n.T("globals.terms.error"), "", a.i18n.Ts("public.errorFetchingLists")))
 	}
+	lists = publicBrandLists(c, lists) // fork
 
 	// There are no public lists available for subscription.
 	if len(lists) == 0 {
@@ -771,7 +782,7 @@ func (a *App) SelfExportSubscriberData(c *echo.Context) error {
 	// list subscriptions, campaign views, and link clicks. Names of
 	// private lists are replaced with "Private list".
 	subUUID := c.Param("subUUID")
-	data, b, err := a.exportSubscriberData(0, subUUID, a.cfg.Privacy.Exportable, true, nil)
+	data, b, err := a.exportSubscriberData(0, 0, subUUID, a.cfg.Privacy.Exportable, true, nil) // fork: replaced by BrandSelfExport on brand hosts
 	if err != nil {
 		a.log.Printf("error exporting subscriber data: %s", err)
 		return c.Render(http.StatusInternalServerError, tplMessage,
@@ -872,6 +883,10 @@ func drawTransparentImage(h, w int) []byte {
 // The bool indicates whether the requested lists include a double opt-in list,
 // independent of the subscriber's current membership or confirmation status.
 func (a *App) processSubForm(c *echo.Context) (bool, error) {
+	if a.fork != nil { // fork: always; brand hosts serve every public page
+		return a.brandProcessSubForm(c)
+	}
+
 	// Get and validate fields.
 	var req struct {
 		Name          string   `form:"name" json:"name"`
@@ -970,18 +985,17 @@ func (a *App) sendSubManageLink(c *echo.Context) error {
 	sub := c.Get("subscriber").(models.Subscriber)
 
 	// Allow one e-mail per subscriber per throttled window.
-	if a.throttle.Set(strings.ToLower(sub.Email)) {
-		data := struct {
-			ManageURL string
-			IP        string
-			UserAgent string
-		}{
-			ManageURL: a.urlCfg.Signer.SignAuth(fmt.Sprintf(a.urlCfg.ManageURL, c.Param("campUUID"), sub.UUID), time.Now().Add(subManageLinkTTL)),
+	if a.throttle.Set(manageThrottleKey(c, sub.Email)) { // fork: per brand
+		pu := a.publicURLs(c)          // fork: the brand host's link
+		from, logo := a.brandSender(c) // fork: the brand's From and logo
+		data := subManageData{
+			ManageURL: pu.Signer.SignAuth(fmt.Sprintf(pu.ManageURL, c.Param("campUUID"), sub.UUID), time.Now().Add(subManageLinkTTL)),
 			IP:        c.RealIP(),
 			UserAgent: c.Request().UserAgent(),
+			logo:      logo,
 		}
 
-		if err := notifs.Notify([]string{sub.Email}, a.i18n.T("public.managePrefs"), notifs.TplSubscriberManage, data, nil); err != nil {
+		if err := notifs.NotifyFrom(from, []string{sub.Email}, a.i18n.T("public.managePrefs"), notifs.TplSubscriberManage, data, nil); err != nil {
 			a.log.Printf("error sending manage link e-mail for subscriber %d (%s): %v", sub.ID, sub.UUID, err)
 			return c.Render(http.StatusInternalServerError, tplMessage, makeMsgTpl(a.i18n.T("globals.terms.error"), "", a.i18n.T("public.errorProcessingRequest")))
 		}
