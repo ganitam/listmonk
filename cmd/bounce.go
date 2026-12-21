@@ -372,6 +372,20 @@ func (a *App) BounceWebhook(c *echo.Context) error {
 		}
 		bounces = append(bounces, bs...)
 
+	// Resend (Svix signed).
+	case service == "resend" && a.bounce.Resend != nil:
+		h := c.Request().Header
+		bs, err := a.bounce.Resend.ProcessBounce(h.Get("svix-id"), h.Get("svix-timestamp"), h.Get("svix-signature"), rawReq)
+		if err != nil {
+			a.log.Printf("error processing resend notification: %v", err)
+			if echo.StatusCode(err) != 0 {
+				return err
+			}
+
+			return echo.NewHTTPError(http.StatusBadRequest, a.i18n.T("globals.messages.invalidData"))
+		}
+		bounces = append(bounces, bs...)
+
 	default:
 		return echo.NewHTTPError(http.StatusBadRequest, a.i18n.Ts("bounces.unknownService"))
 	}

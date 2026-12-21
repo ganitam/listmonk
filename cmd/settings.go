@@ -89,6 +89,7 @@ func maskSettings(s *models.Settings) {
 	s.BouncePostmark.Password = strings.Repeat(pwdMask, utf8.RuneCountInString(s.BouncePostmark.Password))
 	s.BounceForwardEmail.Key = strings.Repeat(pwdMask, utf8.RuneCountInString(s.BounceForwardEmail.Key))
 	s.BounceLettermint.Key = strings.Repeat(pwdMask, utf8.RuneCountInString(s.BounceLettermint.Key))
+	s.BounceResend.Key = strings.Repeat(pwdMask, utf8.RuneCountInString(s.BounceResend.Key))
 	s.SecurityCaptcha.HCaptcha.Secret = strings.Repeat(pwdMask, utf8.RuneCountInString(s.SecurityCaptcha.HCaptcha.Secret))
 	s.OIDC.ClientSecret = strings.Repeat(pwdMask, utf8.RuneCountInString(s.OIDC.ClientSecret))
 }
@@ -369,6 +370,9 @@ func (a *App) prepareSettings(set *models.Settings, cur models.Settings) error {
 	}
 	if set.BounceLettermint.Key == "" {
 		set.BounceLettermint.Key = cur.BounceLettermint.Key
+	}
+	if set.BounceResend.Key == "" {
+		set.BounceResend.Key = cur.BounceResend.Key
 	}
 	if set.SecurityCaptcha.HCaptcha.Secret == "" {
 		set.SecurityCaptcha.HCaptcha.Secret = cur.SecurityCaptcha.HCaptcha.Secret

@@ -368,6 +368,7 @@ func validateSettings(s models.Settings) error {
 	text(s.BouncePostmark.Password, "bounce.postmark.password", webhooks && s.BouncePostmark.Enabled)
 	text(s.BounceForwardEmail.Key, "bounce.forwardemail.key", webhooks && s.BounceForwardEmail.Enabled)
 	text(s.BounceLettermint.Key, "bounce.lettermint.key", webhooks && s.BounceLettermint.Enabled)
+	text(s.BounceResend.Key, "bounce.resend.key", webhooks && s.BounceResend.Enabled)
 
 	// Migrated SES settings may have no topics yet. An empty allowlist safely
 	// rejects all notifications until topics are configured.

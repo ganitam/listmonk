@@ -1,26 +1,40 @@
 # Messengers
 
-## Resend (built-in e-mail over HTTP)
+## REST API Send (built-in e-mail over HTTP)
 
-listmonk can send e-mails through the [Resend](https://resend.com) HTTP API instead of SMTP. Add one or more senders under *Settings -> Resend*, then pick the sender by name on a campaign, or in the `messenger` field of a [transactional](apis/transactional.md) request. It appears in the campaign messenger list alongside `email` and any custom messengers.
+listmonk can send e-mails through the HTTP API of a transactional e-mail service instead of SMTP. Add one or more senders under *Settings -> REST API Send*, choose the provider, then pick the sender by name on a campaign, or in the `messenger` field of a [transactional](apis/transactional.md) request. It appears in the campaign messenger list alongside `email` and any custom messengers.
+
+Supported providers: Resend.
 
 | Field | Description |
 |:------|:------------|
+| Provider | The e-mail service. |
 | Name | Unique name (alphanumeric / dash) used to select the sender. It must not collide with the name of any other messenger. |
-| API key | Resend API key. It is stored in the database and never shown again; leave the field untouched to keep the saved key. |
-| URL | Optional API base URL. Defaults to `https://api.resend.com`. |
-| Rate limit | Max API requests per second. Resend accounts default to 2 requests/sec, so the default here is 2. `0` disables the limiter. |
+| API key | The provider's API key. It is stored in the database and never shown again; leave the field untouched to keep the saved key. |
+| URL | Optional API base URL. Defaults to the provider's public API. |
+| Rate limit | Max API requests per second (Resend accounts default to 2). `0` disables the limiter. |
 | Retries | Number of times a failed send is retried (0-10). Rate limiting (HTTP 429), transient server errors (5xx) and network errors are retried with backoff, honouring `Retry-After`. Permanent errors such as an unverified domain are not retried. |
+| Batch size | Messages per API request for providers with a batch endpoint (Resend: up to 100). `0` disables batching. |
 | Max connections, timeout | HTTP connection limit and per-request timeout. |
 
 Things to know:
 
-- The domain of every From address must be [verified in Resend](https://resend.com/docs/dashboard/domains/introduction).
-- Each message is one API request. Every send carries an idempotency key that is reused across retries, so a retry after a lost response does not deliver the message twice.
-- `List-Unsubscribe`, `List-Unsubscribe-Post`, the `X-Listmonk-*` headers and any custom campaign headers are passed through. `Cc`, `Bcc` and `Reply-To` headers are sent using Resend's dedicated fields. `Return-Path` and `Message-Id` headers cannot be set, as Resend manages them.
-- Attachments and inline (CID) images are supported. Resend limits the total message size, see its documentation.
-- Bounces are not received through this sender. Use the [bounce webhook or mailbox](bounces.md) options to track bounces.
+- Every send carries an idempotency key (where the provider supports one) that is reused across retries, so a retry after a lost response does not deliver the message twice.
+- `List-Unsubscribe`, `List-Unsubscribe-Post`, the `X-Listmonk-*` headers and any custom campaign headers are passed through. `Cc`, `Bcc` and `Reply-To` headers use the provider's dedicated fields. Headers the provider manages itself (`Return-Path`, `Message-Id`) cannot be set.
+- Attachments and inline (CID) images are supported where the provider supports them.
 - Changing these settings restarts the app, like any other settings change.
+
+### Batching
+
+With a batch size above 1, messages are grouped into one API request. A message waits at most about 250 ms for its batch to fill. Each message still gets its own result, so campaign error counts stay accurate. Batches only fill as fast as messages are sent in parallel, so set *Settings -> Performance -> Concurrency* to at least the batch size. Messages with attachments are sent individually. If a provider rejects a batch as invalid, the messages are re-sent one by one, so a single bad message does not fail the rest. A batch that fails with a temporary error is retried as a whole.
+
+At Resend's default 2 requests/sec limit, batches of 100 allow around 200 e-mails/sec instead of 2.
+
+### Resend
+
+- The domain of every From address must be [verified in Resend](https://resend.com/docs/dashboard/domains/introduction).
+- Each message is tagged with its campaign and subscriber UUIDs (`listmonk_campaign`, `listmonk_subscriber`) so that bounce webhooks can be attributed.
+- To record bounces and spam complaints, add a webhook in the Resend dashboard pointing to `https://listmonk.yoursite.com/webhooks/service/resend` for the `email.bounced` and `email.complained` events. Paste its signing secret (`whsec_...`) in *Settings -> Bounces -> Resend*. See [bounces](bounces.md).
 
 ## Custom HTTP messengers
 

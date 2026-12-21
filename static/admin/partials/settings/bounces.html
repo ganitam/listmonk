@@ -229,6 +229,21 @@
 							</label>
 						</template>
 					</fieldset>
+
+					<fieldset class="card" data-keywords="bounce resend webhook signing secret svix">
+						<legend>{{ $.L.T "settings.bounces.enableResend" }}</legend>
+						<label data-field>
+							<input type="checkbox" role="switch" x-model="form['bounce.resend'].enabled" />
+							{{ $.L.T "globals.buttons.enable" }}
+						</label>
+						<template x-if="form['bounce.resend'].enabled">
+							<label data-field>
+								{{ $.L.T "settings.bounces.resendKey" }}
+								<input type="password" x-model="form['bounce.resend'].key" />
+								<small data-hint>{{ $.L.T "settings.bounces.resendKeyHelp" }} {{ $.L.T "globals.messages.passwordChange" }}</small>
+							</label>
+						</template>
+					</fieldset>
 				</div>
 			</template>
 		</div>
