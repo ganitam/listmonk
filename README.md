@@ -36,6 +36,22 @@ A fork of [listmonk](https://github.com/knadh/listmonk) (v7.0.0-beta.3) for runn
   </tr>
 </table>
 
+## REST API sending and Resend (ganitam fork)
+
+This copy also merges the hyvetech features with a built-in HTTP API sender: *Settings -> REST API Send* sends through a provider's REST API instead of SMTP (Resend today; more providers are being added), with batching, retries, rate limiting and a Resend bounce/complaint webhook. See [messengers](docs/docs/content/messengers.md) and [bounces](docs/docs/content/bounces.md).
+
+How Resend's dashboard features relate to what this fork already does:
+
+| Resend | Here |
+|:--|:--|
+| Emails API / batch API | The *REST API Send* messenger. Campaigns, sequence e-mails, transactional messages and tests all go through it, in batches of up to 100. |
+| Broadcasts | Campaigns. listmonk renders and schedules them and sends through Resend, so Resend's own broadcast tool isn't needed. |
+| Contacts / audiences | Subscribers and lists stay in listmonk (the source of truth for consent, unsubscribe and preferences). Nothing is synced to Resend. |
+| Automations | Sequences, rules and conditions run inside listmonk and send through Resend. |
+| Templates | listmonk templates, rendered before sending. |
+| Webhooks | `email.bounced` and `email.complained` are recorded as bounces and complaints (`/webhooks/service/resend`). |
+| Logs | Per-message results appear in the listmonk logs and campaign error counts. Delivery detail stays in the Resend dashboard. |
+
 ## How it's built
 
 - Go, PostgreSQL and the v7 server-rendered admin (html/template and Alpine.js), following upstream's patterns. No new frontend framework.
