@@ -70,6 +70,10 @@ Uses the [HTTPS submission API](https://docs.oracle.com/en-us/iaas/Content/Email
 - Each message is tagged with its campaign and subscriber UUIDs (`listmonk_campaign`, `listmonk_subscriber`) so that bounce webhooks can be attributed.
 - To record bounces and spam complaints, add a webhook in the Resend dashboard pointing to `https://listmonk.yoursite.com/webhooks/service/resend` for the `email.bounced` and `email.complained` events. Paste its signing secret (`whsec_...`) in *Settings -> Bounces -> Resend*. See [bounces](bounces.md).
 
+### Not supported: Notifuse
+
+[Notifuse](https://github.com/Notifuse/notifuse) was evaluated and has no sender here. Its transactional API only triggers a pre-defined notification (by ID, with data for its template) to a contact, and the sender comes from the integration. It can't send a message with listmonk's own subject and rendered body, so it doesn't fit a sender that delivers what listmonk has already rendered.
+
 ## Custom HTTP messengers
 
 listmonk supports multiple custom messaging backends in addition to the default SMTP e-mail backend, enabling not just e-mail campaigns, but arbitrary message campaigns such as SMS, FCM notifications etc.
@@ -118,7 +122,3 @@ Following is a list of HTTP messenger servers that connect to various backends.
 | [listmonk-novu-messenger](https://github.com/Codepowercode/listmonk-novu-messenger)  | Novu             |
 | [listmonk-push-messenger](https://github.com/shyamkrishna21/listmonk-push-messenger) | Google FCM       |
 | [listmonk-resend](https://github.com/derekantrican/listmonk-resend)                  | Resend           |
-
-### Not supported: Notifuse
-
-[Notifuse](https://github.com/Notifuse/notifuse) was evaluated and has no sender here. Its transactional API only triggers a pre-defined notification (by ID, with data for its template) to a contact, and the sender comes from the integration. It can't send a message with listmonk's own subject and rendered body, so it doesn't fit a sender that delivers what listmonk has already rendered.
