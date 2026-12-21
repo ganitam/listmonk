@@ -176,7 +176,13 @@ func TestSettingsValidation(t *testing.T) {
 	f(resend(`[{`+okResend+`,"provider":"nope"}]`), "rest_api[0].provider")
 	f(resend(`[{`+okResend+`,"provider":"oci"}]`), "rest_api[0].extra.region")
 	f(resend(`[{"name":"r","enabled":false,"provider":"oci"}]`), "")
-	f(resend(`[{`+okResend+`,"provider":"oci","extra":{"region":"r","tenancy_ocid":"t","user_ocid":"u","fingerprint":"f","compartment_id":"c"}}]`), "")
+	// A complete OCI config still needs a parseable private key.
+	f(resend(`[{`+okResend+`,"provider":"oci","extra":{"region":"r","tenancy_ocid":"t","user_ocid":"u","fingerprint":"f","compartment_id":"c"}}]`), "rest_api[0].provider")
+	// Postal is self-hosted, the URL is required.
+	f(resend(`[{`+okResend+`,"provider":"postal"}]`), "rest_api[0].provider")
+	f(resend(`[{`+okResend+`,"provider":"postal","root_url":"https://postal.example.com"}]`), "")
+	f(resend(`[{`+okResend+`,"provider":"plunk"}]`), "")
+	f(resend(`[{`+okResend+`,"provider":"usesend"}]`), "")
 	f(resend(`[{`+okResend+`,"batch_size":-1}]`), "rest_api[0].batch_size")
 	f(resend(`[{`+okResend+`,"batch_size":1001}]`), "rest_api[0].batch_size")
 	f(resend(`[{`+okResend+`,"timeout":"bad"}]`), "rest_api[0].timeout")

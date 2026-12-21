@@ -332,6 +332,15 @@ func validateSettings(s models.Settings) error {
 				text(v.Extra[k], p+"extra."+k, true)
 			}
 		}
+		// Catch what would otherwise stop the app from starting (an unparseable
+		// key, a missing URL for a self-hosted provider).
+		if v.Enabled && v.APIKey != "" {
+			if e := restapi.Check(restapi.Options{
+				Name: v.Name, Provider: v.Provider, APIKey: v.APIKey, RootURL: v.RootURL, Extra: v.Extra,
+			}); e != nil {
+				check(false, p+"provider", e.Error())
+			}
+		}
 		check(v.BatchSize >= 0 && v.BatchSize <= 1000, p+"batch_size", "must be between 0 and 1000 (0 disables batching)")
 		if v.Enabled || v.Timeout != "" {
 			duration(v.Timeout, p+"timeout", time.Second, time.Minute)
