@@ -327,6 +327,11 @@ func validateSettings(s models.Settings) error {
 		check(v.MaxConns >= 0 && v.MaxConns <= 1000, p+"max_conns", "must be between 0 and 1000")
 		check(v.MaxMsgRetries >= 0 && v.MaxMsgRetries <= 10, p+"max_msg_retries", "must be between 0 and 10")
 		check(v.RateLimit >= 0 && v.RateLimit <= 1000, p+"rate_limit", "must be between 0 and 1000 (0 disables the limit)")
+		if v.Enabled {
+			for _, k := range restapi.RequiredExtra(v.Provider) {
+				text(v.Extra[k], p+"extra."+k, true)
+			}
+		}
 		check(v.BatchSize >= 0 && v.BatchSize <= 1000, p+"batch_size", "must be between 0 and 1000 (0 disables batching)")
 		if v.Enabled || v.Timeout != "" {
 			duration(v.Timeout, p+"timeout", time.Second, time.Minute)

@@ -32,7 +32,9 @@
 						<label data-field>
 							{{ .L.T "settings.restapi.provider" }}
 							<select x-model="item.provider">
-								<option value="resend">Resend</option>
+								<template x-for="(p, id) in restProviders" :key="id">
+									<option :value="id" x-text="p.label" :selected="item.provider === id"></option>
+								</template>
 							</select>
 							<small data-hint>{{ .L.T "settings.restapi.providerHelp" }}</small>
 						</label>
@@ -49,9 +51,21 @@
 							<small data-hint>{{ .L.T "settings.restapi.urlHelp" }}</small>
 						</label>
 
+						<template x-for="f in (restProviders[item.provider]?.extra || [])" :key="f.key">
+							<label data-field>
+								<span x-text="f.label"></span>
+								<input maxlength="300" :placeholder="f.placeholder" x-model="item.extra[f.key]" />
+							</label>
+						</template>
+
 						<label data-field>
-							{{ .L.T "settings.restapi.apiKey" }}
-							<input type="password" maxlength="200" placeholder="API key" x-model="item.api_key" />
+							<span x-text="restProviders[item.provider]?.keyLabel || '{{ .L.T "settings.restapi.apiKey" }}'"></span>
+							<template x-if="restProviders[item.provider]?.multiline">
+								<textarea rows="6" maxlength="5000" placeholder="-----BEGIN PRIVATE KEY-----" x-model="item.api_key"></textarea>
+							</template>
+							<template x-if="!restProviders[item.provider]?.multiline">
+								<input type="password" maxlength="200" placeholder="API key" x-model="item.api_key" />
+							</template>
 							<small data-hint>{{ .L.T "settings.restapi.apiKeyHelp" }} {{ .L.T "globals.messages.passwordChange" }}</small>
 						</label>
 					</fieldset>
@@ -74,7 +88,7 @@
 							</div>
 						</div>
 						<div class="row">
-							<div class="col-6">
+							<div class="col-6" x-show="restProviders[item.provider]?.batch">
 								<label data-field>
 									{{ .L.T "settings.restapi.batchSize" }}
 									<input type="number" min="0" max="1000" placeholder="0" x-model.number="item.batch_size" />
@@ -105,7 +119,11 @@
 	</template>
 </div>
 
-<button type="button" data-variant="primary" class="btn-new" @click="addRESTAPI">
-	{{ Icon "plus" }} {{ .L.T "globals.buttons.addNew" }}
-</button>
+<div class="hstack gap-4 wrap">
+	<template x-for="(p, id) in restProviders" :key="id">
+		<button type="button" data-variant="primary" class="btn-new" @click="addRESTAPI(id)">
+			{{ Icon "plus" }} <span x-text="p.label"></span>
+		</button>
+	</template>
+</div>
 {{- end }}

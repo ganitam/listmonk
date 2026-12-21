@@ -21,6 +21,28 @@ const smtpTemplates = {
   lettermint: { host: 'smtp.lettermint.co', port: 465, auth_protocol: 'login', tls_type: 'TLS' },
 };
 
+// REST API send providers: label, default API URL, whether they have a batch
+// endpoint, a default rate limit, how the API key is labelled, and extra
+// provider specific fields (stored in item.extra).
+const restProviders = {
+  resend: { label: 'Resend', url: 'https://api.resend.com', batch: true, rate: 2, extra: [] },
+  oci: {
+    label: 'Oracle Cloud (OCI) Email Delivery',
+    url: 'https://cell0.submit.email.<region>.oci.oraclecloud.com',
+    batch: false,
+    rate: 0,
+    keyLabel: 'API signing private key (PEM, no passphrase)',
+    multiline: true,
+    extra: [
+      { key: 'region', label: 'Region', placeholder: 'eu-frankfurt-1' },
+      { key: 'tenancy_ocid', label: 'Tenancy OCID', placeholder: 'ocid1.tenancy.oc1..' },
+      { key: 'user_ocid', label: 'User OCID', placeholder: 'ocid1.user.oc1..' },
+      { key: 'fingerprint', label: 'API key fingerprint', placeholder: 'aa:bb:cc:...' },
+      { key: 'compartment_id', label: 'Compartment OCID', placeholder: 'ocid1.compartment.oc1..' },
+    ],
+  },
+};
+
 const OIDC_PROVIDERS = {
   google: 'https://accounts.google.com',
   microsoft: 'https://login.microsoftonline.com/{TENANT_HERE}/v2.0',
@@ -69,7 +91,7 @@ function component(settings, userRoles, listRoles) {
 
     // REST API senders, also accordions.
     d.rest_api ||= [];
-    d.rest_api.forEach((r, i) => { r.open = !!openState.rest_api?.[i]; r.provider ||= 'resend'; });
+    d.rest_api.forEach((r, i) => { r.open = !!openState.rest_api?.[i]; r.provider ||= 'resend'; r.extra ||= {}; });
     delete d.resend; // Legacy key. The backend converts it to rest_api.
 
     // One sender per line.
@@ -361,13 +383,16 @@ function component(settings, userRoles, listRoles) {
     // ===============
     // REST API senders.
     rootURLPlaceholder(provider) {
-      return { resend: 'https://api.resend.com' }[provider] || '';
+      return restProviders[provider]?.url || '';
     },
 
-    addRESTAPI() {
+    restProviders,
+
+    addRESTAPI(provider = 'resend') {
       this.form.rest_api.push({
-        enabled: true, provider: 'resend', name: '', root_url: '', api_key: '',
-        max_conns: 10, timeout: '10s', max_msg_retries: 3, rate_limit: 2, batch_size: 0, open: true,
+        enabled: true, provider, name: '', root_url: '', api_key: '', extra: {},
+        max_conns: 10, timeout: '10s', max_msg_retries: 3, rate_limit: restProviders[provider]?.rate ?? 2,
+        batch_size: 0, open: true,
       });
       this.$nextTick(() => {
         const items = document.querySelectorAll('.rest-api input[placeholder="my-sender"]');
