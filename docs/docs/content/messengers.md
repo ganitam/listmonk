@@ -4,7 +4,7 @@
 
 listmonk can send e-mails through the HTTP API of a transactional e-mail service instead of SMTP. Add one or more senders under *Settings -> REST API Send*, choose the provider, then pick the sender by name on a campaign, or in the `messenger` field of a [transactional](apis/transactional.md) request. It appears in the campaign messenger list alongside `email` and any custom messengers.
 
-Supported providers: Resend, useSend, Oracle Cloud (OCI) Email Delivery. Each sender is its own entry in the list (like SMTP servers), so any number of senders of any provider can be added; use the "+ provider" buttons to add one.
+Supported providers: Resend, useSend, Plunk, Postal, Oracle Cloud (OCI) Email Delivery. Each sender is its own entry in the list (like SMTP servers), so any number of senders of any provider can be added; use the "+ provider" buttons to add one.
 
 | Field | Description |
 |:------|:------------|
@@ -33,6 +33,14 @@ At Resend's default 2 requests/sec limit, batches of 100 allow around 200 e-mail
 ### useSend
 
 [useSend](https://usesend.com) (open source, also self-hostable). Use an API key from its Developer Settings. For a self-hosted instance set the URL to `https://<your-host>/api`. Batches of up to 100 are supported, and retries reuse an idempotency key. The From domain must be verified in useSend. There is no listmonk bounce webhook for useSend yet.
+
+### Plunk
+
+[Plunk](https://www.useplunk.com) (open source, also self-hostable). Use a **secret** key (`sk_...`); public keys are rejected. Plunk's API has no Cc/Bcc (such messages are refused), takes an HTML body only (plain text campaigns are wrapped in HTML), and has no batch endpoint. Each send creates or updates a contact in Plunk. Retries reuse an idempotency key. Set the URL if you self-host.
+
+### Postal
+
+[Postal](https://docs.postalserver.io) is self-hosted, so the **URL is required** (eg: `https://postal.example.com`). The API key is a server API credential of type API. The From address must belong to a domain verified on that server. Postal reports errors in a 200 response; listmonk treats them as failed sends. The campaign UUID is sent as Postal's message tag. To process bounces, configure Postal to deliver them, see its webhook docs (there is no listmonk webhook handler for Postal yet).
 
 ### Oracle Cloud (OCI) Email Delivery
 

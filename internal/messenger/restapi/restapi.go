@@ -73,6 +73,13 @@ type Request struct {
 	Header      map[string]string
 }
 
+// ResponseChecker is implemented by backends whose APIs report failures in a
+// 2xx response body (eg: Postal). A non-nil error fails the request
+// permanently.
+type ResponseChecker interface {
+	CheckResponse(body []byte) error
+}
+
 // Signer is implemented by backends that sign the whole request (method,
 // URL, headers and body), eg: Oracle Cloud. It is called after all headers
 // are set, once per attempt.
@@ -145,6 +152,14 @@ func Providers() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Check reports whether the options can create a working messenger (the
+// provider is known, required settings and the key are valid). It makes no
+// network calls.
+func Check(o Options) error {
+	_, err := New(o)
+	return err
 }
 
 // Messenger is a manager.Messenger that delivers e-mails via a REST API.
@@ -371,8 +386,13 @@ func (m *Messenger) doRequest(r Request, idemKey string) (time.Duration, error) 
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		// Drain the body so that the connection can be reused.
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		// Read the (bounded) body, which also lets the connection be reused.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if c, ok := m.b.(ResponseChecker); ok {
+			if err := c.CheckResponse(body); err != nil {
+				return 0, &apiError{msg: fmt.Sprintf("%s: %v", name, err), permanent: true}
+			}
+		}
 		return 0, nil
 	}
 
@@ -570,7 +590,13 @@ func splitAddrs(vals ...string) []string {
 
 		if list, err := mail.ParseAddressList(v); err == nil {
 			for _, a := range list {
-				out = append(out, a.String())
+				// A bare address, without the <> that a nameless
+				// mail.Address renders.
+				if a.Name == "" {
+					out = append(out, a.Address)
+				} else {
+					out = append(out, a.String())
+				}
 			}
 			continue
 		}

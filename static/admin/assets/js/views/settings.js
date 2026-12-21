@@ -27,6 +27,8 @@ const smtpTemplates = {
 const restProviders = {
   resend: { label: 'Resend', url: 'https://api.resend.com', batch: true, rate: 2, extra: [] },
   usesend: { label: 'useSend', url: 'https://app.usesend.com/api', batch: true, rate: 0, extra: [] },
+  plunk: { label: 'Plunk', url: 'https://next-api.useplunk.com', batch: false, rate: 0, extra: [] },
+  postal: { label: 'Postal (self-hosted)', url: 'https://postal.example.com (required)', batch: false, rate: 0, extra: [] },
   oci: {
     label: 'Oracle Cloud (OCI) Email Delivery',
     url: 'https://cell0.submit.email.<region>.oci.oraclecloud.com',
