@@ -620,7 +620,7 @@ func TestUnknownProvider(t *testing.T) {
 	if _, err := New(Options{Name: "x", APIKey: "k", Provider: "nope"}); err == nil {
 		t.Fatal("expected error for unknown provider")
 	}
-	if got := strings.Join(Providers(), ","); got != "oci,resend" {
+	if got := strings.Join(Providers(), ","); got != "oci,resend,usesend" {
 		t.Errorf("providers = %v", got)
 	}
 }

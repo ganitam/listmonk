@@ -26,6 +26,7 @@ const smtpTemplates = {
 // provider specific fields (stored in item.extra).
 const restProviders = {
   resend: { label: 'Resend', url: 'https://api.resend.com', batch: true, rate: 2, extra: [] },
+  usesend: { label: 'useSend', url: 'https://app.usesend.com/api', batch: true, rate: 0, extra: [] },
   oci: {
     label: 'Oracle Cloud (OCI) Email Delivery',
     url: 'https://cell0.submit.email.<region>.oci.oraclecloud.com',

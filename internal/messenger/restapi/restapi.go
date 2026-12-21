@@ -532,14 +532,28 @@ func newIdempotencyKey() (string, error) {
 	return "listmonk-" + hex.EncodeToString(b), nil
 }
 
-// errMessage extracts the "message" from a JSON error body, falling back
-// to the raw (trimmed) body.
+// errMessage extracts the message from a JSON error body ({"message":".."},
+// {"error":".."} or {"error":{"message":".."}}), falling back to the raw
+// (trimmed) body.
 func errMessage(body []byte) string {
 	var e struct {
-		Message string `json:"message"`
+		Message string          `json:"message"`
+		Error   json.RawMessage `json:"error"`
 	}
-	if err := json.Unmarshal(body, &e); err == nil && e.Message != "" {
-		return e.Message
+	if err := json.Unmarshal(body, &e); err == nil {
+		if e.Message != "" {
+			return e.Message
+		}
+		var str string
+		if json.Unmarshal(e.Error, &str) == nil && str != "" {
+			return str
+		}
+		var obj struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(e.Error, &obj) == nil && obj.Message != "" {
+			return obj.Message
+		}
 	}
 	return strings.TrimSpace(string(body))
 }
