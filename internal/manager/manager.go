@@ -75,6 +75,8 @@ type Store interface {
 	CreateLink(url string) (string, error)
 	BlocklistSubscriber(id int64) error
 	DeleteSubscriber(id int64) error
+	GetBroadcast(campID int, messenger string) (*models.CampaignBroadcast, error)
+	SaveBroadcast(b *models.CampaignBroadcast) error
 }
 
 // Messenger is an interface for a generic messaging backend,
@@ -120,8 +122,12 @@ type Manager struct {
 	linksMut sync.RWMutex
 
 	nextPipes chan *pipe
-	campMsgQ  chan CampaignMessage
-	msgQ      chan models.Message
+
+	// Broadcast delivery backends and campaigns being delivered through them.
+	broadcasters map[string]Broadcaster
+	bcasts       map[int]*bcast
+	campMsgQ     chan CampaignMessage
+	msgQ         chan models.Message
 
 	// Sliding window keeps track of the total number of messages sent in a period
 	// and on reaching the specified limit, waits until the window is over before
@@ -289,7 +295,7 @@ func (m *Manager) HasRunningCampaigns() bool {
 	m.pipesMut.Lock()
 	defer m.pipesMut.Unlock()
 
-	return len(m.pipes) > 0
+	return len(m.pipes) > 0 || len(m.bcasts) > 0
 }
 
 // GetCampaignStats returns campaign statistics.
@@ -513,6 +519,9 @@ func (m *Manager) StopCampaign(id int) {
 	if p, ok := m.pipes[id]; ok {
 		p.Stop(false)
 	}
+	if b, ok := m.bcasts[id]; ok {
+		b.stopped.Store(true)
+	}
 	m.pipesMut.RUnlock()
 }
 
@@ -538,6 +547,12 @@ func (m *Manager) scanCampaigns(tick time.Duration) {
 		}
 
 		for _, c := range campaigns {
+			// Campaigns delivered as a provider broadcast bypass the per-subscriber pipe.
+			if b, ok := m.getBroadcaster(c.Messenger); ok {
+				m.startBroadcast(c, b)
+				continue
+			}
+
 			// Create a new pipe that'll handle this campaign's states.
 			p, err := m.newPipe(c)
 			if err != nil {
@@ -685,6 +700,14 @@ func (m *Manager) nextCampaigns() ([]*models.Campaign, error) {
 		// Get the sent counts for campaigns and reset them to 0
 		// as in the database, they're stored cumulatively (sent += $newSent).
 		counts = append(counts, p.sent.Swap(0))
+	}
+
+	// Broadcast campaigns report no counts here (they're saved on completion)
+	// but must be excluded from the next scan.
+	for id := range m.bcasts {
+		ids = append(ids, int64(id))
+		counts = append(counts, 0)
+		lastIDs = append(lastIDs, 0)
 	}
 
 	m.pipesMut.RUnlock()

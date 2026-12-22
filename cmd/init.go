@@ -733,6 +733,14 @@ func initCampaignManager(msgrs []manager.Messenger, q *models.Queries, u *UrlCon
 	// Attach all messengers to the campaign manager.
 	for _, m := range msgrs {
 		mgr.AddMessenger(m)
+
+		// REST API providers that support broadcasts also get a
+		// "<name>#broadcast" option for delivering a campaign as one broadcast.
+		if r, ok := m.(*restapi.Messenger); ok {
+			if bc, ok := r.Broadcast(); ok {
+				mgr.AddBroadcaster(r.Name()+models.BroadcastSuffix, bc)
+			}
+		}
 	}
 
 	return mgr

@@ -26,6 +26,7 @@
     "campaigns.fieldInvalidBody": "Error compiling campaign body: {error}",
     "campaigns.fieldInvalidFromEmail": "Invalid `from_email`.",
     "campaigns.fieldInvalidListIDs": "Invalid list IDs.",
+    "campaigns.broadcastHelp": "Sent as one Resend broadcast to an audience made from the campaign's subscribers. Same message for everyone (only first name, last name and the unsubscribe link are personalised), no attachments. Resend unsubscribes are not synced back to listmonk.",
     "campaigns.fieldInvalidMessenger": "Unknown messenger {name}.",
     "campaigns.fieldInvalidName": "Invalid length for name.",
     "campaigns.fieldInvalidSendAt": "Scheduled date should be in the future.",

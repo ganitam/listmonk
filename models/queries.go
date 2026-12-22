@@ -102,6 +102,9 @@ type Queries struct {
 	UpdateCampaign           *sqlx.Stmt `query:"update-campaign"`
 	UpdateCampaignStatus     *sqlx.Stmt `query:"update-campaign-status"`
 	UpdateCampaignCounts     *sqlx.Stmt `query:"update-campaign-counts"`
+	InitCampaignBroadcast    *sqlx.Stmt `query:"init-campaign-broadcast"`
+	GetCampaignBroadcast     *sqlx.Stmt `query:"get-campaign-broadcast"`
+	SaveCampaignBroadcast    *sqlx.Stmt `query:"save-campaign-broadcast"`
 	UpdateCampaignArchive    *sqlx.Stmt `query:"update-campaign-archive"`
 	RegisterCampaignView     *sqlx.Stmt `query:"register-campaign-view"`
 	DeleteCampaign           *sqlx.Stmt `query:"delete-campaign"`
