@@ -45,8 +45,8 @@ How Resend's dashboard features relate to what this fork already does:
 | Resend | Here |
 |:--|:--|
 | Emails API / batch API | The *REST API Send* messenger. Campaigns, sequence e-mails, transactional messages and tests all go through it, in batches of up to 100. |
-| Broadcasts | Campaigns. listmonk renders and schedules them and sends through Resend, so Resend's own broadcast tool isn't needed. |
-| Contacts / audiences | Subscribers and lists stay in listmonk (the source of truth for consent, unsubscribe and preferences). Nothing is synced to Resend. |
+| Broadcasts | Campaigns. listmonk renders and schedules them. Per campaign you choose `resend` (one e-mail per subscriber, fully personalised) or `resend#broadcast` (the campaign is sent as one Resend broadcast to an audience built from its subscribers). |
+| Contacts / audiences | Subscribers and lists stay in listmonk (the source of truth for consent, unsubscribe and preferences). Contacts are copied to a Resend segment only for campaigns sent as broadcasts. |
 | Automations | Sequences, rules and conditions run inside listmonk and send through Resend. |
 | Templates | listmonk templates, rendered before sending. |
 | Webhooks | `email.bounced` and `email.complained` are recorded as bounces and complaints (`/webhooks/service/resend`). |

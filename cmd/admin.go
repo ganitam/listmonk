@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/knadh/listmonk/internal/captcha"
+	"github.com/knadh/listmonk/internal/messenger/restapi"
+	"github.com/knadh/listmonk/models"
 	"github.com/labstack/echo/v5"
 	null "gopkg.in/volatiletech/null.v6"
 )
@@ -88,6 +90,11 @@ func (a *App) makeServerConfig() (serverConfig, error) {
 	out.Messengers = make([]string, 0, len(a.messengers))
 	for _, m := range a.messengers {
 		out.Messengers = append(out.Messengers, m.Name())
+		if r, ok := m.(*restapi.Messenger); ok {
+			if _, ok := r.Broadcast(); ok {
+				out.Messengers = append(out.Messengers, m.Name()+models.BroadcastSuffix)
+			}
+		}
 	}
 
 	a.Lock()

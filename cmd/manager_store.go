@@ -183,3 +183,21 @@ func (s *store) DeleteSubscriber(id int64) error {
 	_, err := s.queries.DeleteSubscribers.Exec(pq.Int64Array{id})
 	return err
 }
+
+// GetBroadcast returns (creating it if needed) the broadcast delivery state of a campaign.
+func (s *store) GetBroadcast(campID int, messenger string) (*models.CampaignBroadcast, error) {
+	if _, err := s.queries.InitCampaignBroadcast.Exec(campID, messenger); err != nil {
+		return nil, err
+	}
+	var out models.CampaignBroadcast
+	if err := s.queries.GetCampaignBroadcast.Get(&out, campID); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SaveBroadcast persists the broadcast delivery state of a campaign.
+func (s *store) SaveBroadcast(b *models.CampaignBroadcast) error {
+	_, err := s.queries.SaveCampaignBroadcast.Exec(b.CampaignID, b.SegmentID, b.BroadcastID, b.State, b.SyncedThrough, b.Contacts, b.LastError)
+	return err
+}

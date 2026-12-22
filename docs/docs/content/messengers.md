@@ -70,6 +70,27 @@ Uses the [HTTPS submission API](https://docs.oracle.com/en-us/iaas/Content/Email
 - Each message is tagged with its campaign and subscriber UUIDs (`listmonk_campaign`, `listmonk_subscriber`) so that bounce webhooks can be attributed.
 - To record bounces and spam complaints, add a webhook in the Resend dashboard pointing to `https://listmonk.yoursite.com/webhooks/service/resend` for the `email.bounced` and `email.complained` events. Paste its signing secret (`whsec_...`) in *Settings -> Bounces -> Resend*. See [bounces](bounces.md).
 
+#### Sending a campaign as a Resend broadcast
+
+Every Resend sender also appears in the campaign's messenger list as `<name>#broadcast` (for example `resend#broadcast`). Choosing it sends that campaign as **one Resend broadcast** instead of one API call per subscriber, which helps with Resend plans that limit emails per day or have many broadcasts but few contacts. The normal option (`resend`) is unchanged, and you choose per campaign, so nothing locks you in.
+
+What happens when the campaign starts:
+
+1. A Resend segment is created for the campaign and the subscribers of its lists are added to it as contacts (existing contacts are only added to the segment; nothing is overwritten). This is rate limited to the sender's rate limit setting (Resend allows 2 requests/s by default, so 1000 subscribers take about 8 minutes).
+2. A draft broadcast is created with the campaign's subject, From and body, then sent. The campaign finishes when Resend accepts the send.
+
+Progress is stored in the database (`campaign_broadcasts`), so a restart or a pause continues where it stopped, and a broadcast is never sent twice. If the result of the send request is unknown (for example a timeout), the campaign is paused with an error; on resume listmonk asks Resend for the broadcast's status and only sends again if it is still a draft.
+
+Differences from normal sending:
+
+- One message for everyone. The first name, last name and the unsubscribe link are filled in by Resend (`{{ .Subscriber.FirstName }}` and `{{ UnsubscribeURL }}` work; other subscriber attributes do not).
+- No attachments or inline images. `{{ ManageURL }}`, `{{ MessageURL }}` and `{{ OptinURL }}` links don't work.
+- Link and open tracking is anonymous, as with *individual tracking* turned off.
+- A recipient who unsubscribes with Resend's link is unsubscribed in Resend only, and is not synced back to listmonk. Resend keeps skipping them in later broadcasts, but listmonk still lists them as subscribed.
+- Subscribers added or blocklisted after the audience was built are not reflected.
+- Bounces are recorded by e-mail address, as broadcast e-mails carry no listmonk tags.
+- Check your Resend plan's contact and broadcast limits.
+
 ### Not supported: Notifuse
 
 [Notifuse](https://github.com/Notifuse/notifuse) was evaluated and has no sender here. Its transactional API only triggers a pre-defined notification (by ID, with data for its template) to a contact, and the sender comes from the integration. It can't send a message with listmonk's own subject and rendered body, so it doesn't fit a sender that delivers what listmonk has already rendered.

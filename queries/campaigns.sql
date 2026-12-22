@@ -574,3 +574,18 @@ SELECT c.id AS campaign_id, c.name AS campaign, c.subject AS campaign_subject,
     FROM events e JOIN campaigns c ON c.id = e.campaign_id
     ORDER BY e.created_at DESC, e.type, e.id DESC
     OFFSET $5 LIMIT $6;
+
+-- name: init-campaign-broadcast
+-- Creates the broadcast delivery state of a campaign if it doesn't exist.
+INSERT INTO campaign_broadcasts (campaign_id, messenger) VALUES ($1, $2)
+ON CONFLICT (campaign_id) DO NOTHING;
+
+-- name: get-campaign-broadcast
+SELECT campaign_id, messenger, segment_id, broadcast_id, state, synced_through, contacts, last_error
+FROM campaign_broadcasts WHERE campaign_id = $1;
+
+-- name: save-campaign-broadcast
+UPDATE campaign_broadcasts SET
+    segment_id=$2, broadcast_id=$3, state=$4, synced_through=$5, contacts=$6,
+    last_error=$7, updated_at=NOW()
+WHERE campaign_id=$1;

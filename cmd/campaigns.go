@@ -852,7 +852,8 @@ func (a *App) TestCampaign(c *echo.Context) error {
 	camp.FromEmail = req.FromEmail
 	camp.Body = req.Body
 	camp.AltBody = req.AltBody
-	camp.Messenger = req.Messenger
+	// Test messages always go out as individual e-mails.
+	camp.Messenger = strings.TrimSuffix(req.Messenger, models.BroadcastSuffix)
 	camp.ContentType = req.ContentType
 	camp.Headers = req.Headers
 	camp.TemplateID = req.TemplateID
@@ -942,7 +943,7 @@ func (a *App) validateCampaignFields(c campReq) (campReq, error) {
 		return c, errors.New(a.i18n.T("campaigns.fieldInvalidListIDs"))
 	}
 
-	if !a.manager.HasMessenger(c.Messenger) {
+	if !a.manager.HasCampaignMessenger(c.Messenger) {
 		// If it's a specific SMTP, but it's no longer available (removed/disabled), fall back to general email messenger.
 		if strings.HasPrefix(c.Messenger, "email-") {
 			c.Messenger = email.MessengerName
