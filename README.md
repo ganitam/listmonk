@@ -1,44 +1,14 @@
-# listmonk (ganitam fork): brands, automations and REST API sending
+# listmonk (ganitam fork)
 
-This is [ganitam/listmonk](https://github.com/ganitam/listmonk), a self-hosted newsletter and mailing list manager. It combines **three things**:
+A self-hosted newsletter and mailing list manager that combines three things. Read only the part you need:
 
-| Part | From | What you get |
-|:--|:--|:--|
-| **The base** | [knadh/listmonk](https://github.com/knadh/listmonk) (upstream, v7.0.0-beta.3 line) | Lists, subscribers, campaigns, templates, bounces, media, users and roles, the public subscription pages, SMTP sending. |
-| **Brands and automation** | [hyvetech/listmonk](https://github.com/hyvetech/listmonk) (the `brands` branch, built on the same upstream version) | Several brands in one install, subscriber tags, sequences (autoresponders), rules and conditions, a new dashboard, an automations overview, reports and a collapsible sidebar. |
-| **REST API sending** | Added in this fork | Send e-mail through HTTP APIs instead of SMTP: Resend, useSend, Plunk, Postal, Reloop, Freesend, FreeResend and Oracle OCI Email. Resend campaigns can also go out as one Resend broadcast, and Resend bounces, complaints and unsubscribes come back into listmonk. |
+| Part | Source | What you get | Read |
+|:--|:--|:--|:--|
+| Base | [knadh/listmonk](https://github.com/knadh/listmonk) | Lists, subscribers, campaigns, templates, bounces, SMTP sending, public pages | [Listmonk.md](Listmonk.md) |
+| Brands and automation | [hyvetech/listmonk](https://github.com/hyvetech/listmonk) | Several brands in one install, tags, sequences, rules, dashboard, reports | [Hyve.md](Hyve.md) |
+| **REST API sending** | added in this fork | Send through HTTP APIs: Resend (with broadcasts, bounce webhook, unsubscribe sync), useSend, Plunk, Postal, Reloop, Freesend, FreeResend, Oracle OCI, Amazon SES | this page |
 
-Nothing is locked in. SMTP still works exactly as before, and for every REST API sender you choose per campaign how it is delivered.
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/sequence-builder.png"><img src="docs/screenshots/sequence-builder.png" alt="Sequence builder"></picture>
-
-## Contents
-
-1. [What changed, by source](#what-changed-by-source)
-2. [REST API sending (this fork's addition)](#rest-api-sending)
-3. [Brands, tags, sequences, rules, dashboard (from hyvetech)](#brands-tags-sequences-rules-dashboard)
-4. [How the branches work](#how-the-branches-work)
-5. [Install and upgrade](#install-and-upgrade)
-6. [Testing a build safely](#testing-a-build-safely)
-7. [What is tested and what is not](#what-is-tested-and-what-is-not)
-8. [Known limitations](#known-limitations)
-9. [Further reading](#further-reading)
-
-## What changed, by source
-
-**Compared with stock listmonk (knadh), you additionally get:**
-
-- Everything in [Brands, tags, sequences, rules, dashboard](#brands-tags-sequences-rules-dashboard).
-- Everything in [REST API sending](#rest-api-sending).
-- A second, separate migration track for the database. Upstream's migrations run first, then this fork's (`f0001` to `f0018`). Both are idempotent and are applied by `./listmonk --upgrade`. **The upgrade is one way**: take a database backup first.
-
-**Compared with hyvetech's fork, you additionally get:**
-
-- Everything in [REST API sending](#rest-api-sending): the *Settings -> REST API Send* page, eight providers, batching, retries and rate limiting, Resend broadcasts, the Resend bounce webhook and the daily Resend unsubscribe sync.
-- One new table, `campaign_broadcasts` (fork migration `f0018`), used only by broadcast campaigns.
-- A GitHub Actions workflow that builds an ARM64 Docker image and publishes it to *your* Docker Hub account, and a throwaway test stack in [`deploy/resend-test`](deploy/resend-test/README.md).
-
-The hyvetech install instructions and Docker image (`hyvetech/listmonk-brands`) are **not** this fork's. Use the instructions below.
+SMTP still works as before, and for each REST API sender you choose per campaign how it is delivered, so nothing is locked in.
 
 ## REST API sending
 
@@ -55,6 +25,7 @@ Every provider is a separate entry in a list (like SMTP servers), with one-click
 | Reloop | no | |
 | Freesend, FreeResend | no | Self-hosted: the URL is required. FreeResend takes plain addresses only and no custom headers. |
 | Oracle OCI Email Delivery | no | Signs requests with your API key. Built from the documentation and unit tests only. |
+| Amazon SES (v2 API) | no | **Not tested against AWS.** Signed with SigV4 (checked against AWS's published example); sent as raw MIME. Bounces: use the existing SES webhook. |
 
 Not supported: **Notifuse**. Its API can only trigger a pre-defined notification, not send a message that listmonk has already rendered. See [messengers](docs/docs/content/messengers.md).
 
@@ -85,44 +56,6 @@ What every REST API sender does:
 
 Full details, limits and the settings: [messengers](docs/docs/content/messengers.md) and [bounces](docs/docs/content/bounces.md).
 
-## Brands, tags, sequences, rules, dashboard
-
-These come from hyvetech's fork and are unchanged here. For running e-mail for several unrelated businesses from one install:
-
-- **Brands.** Each brand has its own root URL, logo, favicon, From addresses, footer and default template. Requests are routed by host: a brand's host serves only its public pages (subscription form, opt-in, unsubscribe, preferences, archive), and every link in its e-mails uses its host. The admin and API live on a separate admin host. A brand switcher scopes every admin view, admin users can be restricted to brands, and lists can be moved between brands.
-- **Subscriber tags**, per brand: added by hand, in bulk, by CSV import, through the API, by a hidden field on the signup form, or by rules, link clicks and sequence steps. Included in exports.
-- **Sequences** (autoresponders). Triggered on subscribe, on confirmation, by a tag or by hand, with entry and exit conditions, a goal, send windows with time zones, and per-step delays, conditions and actions. Each step's e-mail is an ordinary campaign, sent through the normal pipeline (so the REST API senders work too), with crash-safe, at-most-once sending.
-- **Rules and conditions.** Rules fire on subscriber events (subscribed, tag added, link clicked, sequence completed, ...) and add or remove tags, enroll in or stop sequences, and add to or remove from lists. One condition language is used everywhere, compiled to SQL, with loop detection and a "test against a subscriber" tool.
-- **Dashboard** with one range picker, headline numbers compared with the previous period, charts, per-sequence and per-broadcast numbers, and a sending-health panel.
-- **Automations overview**: subscribers in sequences, e-mails due soon, completion and conversion rates, where people drop off, rule runs.
-- **Reports**: sequence funnels, exits by reason, top links, funnel map, each subscriber's event history.
-- **Collapsible sidebar** for the admin menu.
-
-<table>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/dashboard.png"><img src="docs/screenshots/dashboard.png" alt="Dashboard"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/automations.png"><img src="docs/screenshots/automations.png" alt="Automations overview"></picture></td>
-  </tr>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/sequences.png"><img src="docs/screenshots/sequences.png" alt="Sequences"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/brand.png"><img src="docs/screenshots/brand.png" alt="Brand settings"></picture></td>
-  </tr>
-</table>
-
-Design notes from hyvetech: [docs/fork-plan.md](docs/fork-plan.md), [docs/fork-progress.md](docs/fork-progress.md). Every edit this fork makes to upstream files is listed in [FORK_CHANGES.md](FORK_CHANGES.md).
-
-## How the branches work
-
-| Branch | Purpose |
-|:--|:--|
-| `master` | A mirror of knadh/listmonk. The *Sync upstream master* workflow hard-resets it every week. **Never commit to it or merge into it.** |
-| `main` | This fork: upstream plus hyvetech's features plus REST API sending. It is the default branch and the one you deploy. |
-| feature branches | Short lived, merged into `main` by pull request. |
-
-A push to `main` runs *Publish Linux ARM64 image* and publishes two tags to your Docker Hub repository: `latest` and `sha-<7 characters of the commit>`. Running the workflow by hand from any other branch publishes only the `sha-` tag, so `latest` (what a server that pulls `latest` runs) is never touched by a test build. The *Build Sanity Check* workflow compiles every pull request.
-
-To take in a new upstream release, merge `master` into a branch off `main`, resolve conflicts (see [FORK_CHANGES.md](FORK_CHANGES.md) for where the fork edits upstream files) and open a pull request.
-
 ## Install and upgrade
 
 The Docker image is published to **your** Docker Hub as `<your-username>/listmonk` (one-time setup: [custom ARM64 image](docs/docs/content/custom-arm64-image.md)). It is built for ARM64. Stock listmonk's images and the upstream instructions at [listmonk.app](https://listmonk.app/docs/installation) do not contain this fork's features.
@@ -143,46 +76,33 @@ With the binary: back up, stop, run `./listmonk --upgrade --yes`, start. Running
 
 ### After installing or upgrading
 
-- **Admin URL** (*Settings -> General*): the host the admin and API are served on. It must differ from every brand's host. Until set, the admin stays on the current address, so you are never locked out.
-- **Brands** (*Settings -> Brands*): name, host, From addresses, logo, footer and default template for each brand. Point your reverse proxy at listmonk for the admin host and every brand host, and keep the `Host` header.
-- **Individual tracking** (*Settings -> Privacy*): needed for click- and open-based conditions, goals and rules.
+- **Brands and admin URL:** see [Hyve.md](Hyve.md#setup-after-installing-or-upgrading).
 - **REST API Send** (*Settings -> REST API Send*): add a sender, verify the sending domain at the provider, save, and choose the sender on a campaign. Settings that need a restart tell you so.
-- **Signed links** (*Settings -> Security*): on for new installs, off after an upgrade so links in e-mails you already sent keep working.
 
 ### Building it yourself
 
 Docker image: `docker build -f docker/Dockerfile.release --build-arg LISTMONK_VERSION=v7.0.0-beta.3 --build-arg LAST_COMMIT=$(git rev-parse --short HEAD) -t listmonk-fork .` Single binary (needs Go and [Bun](https://bun.sh)): `touch static/admin/assets/static/icons.svg && make dist`, then `./listmonk --new-config`, edit `config.toml`, `./listmonk --install`, `./listmonk`.
 
-`deploy.sh` and `release-image.sh` are hyvetech's helper scripts (Docker Swarm deploy, multi-arch release). They are inherited and not used or tested by this fork.
-
 ## Testing a build safely
 
 [`deploy/resend-test`](deploy/resend-test/README.md) starts a throwaway listmonk with its own database from a `sha-` image, sends a test e-mail through Resend and checks the result through the Resend API. Your real listmonk is not touched. It needs a Resend API key and a server that can reach `api.resend.com` (on an IPv6-only server with restricted outbound access, see the Cloudflare WARP option in that folder).
 
-## What is tested and what is not
+## Status
 
-Tested automatically (Go unit tests, run when the changes were made): the REST client, batching and retries; the Resend webhook signature check; settings validation and migration; the broadcast state machine (resume, never send twice, unknown send results); the unsubscribe sync. Every pull request is compiled by *Build Sanity Check*.
-
-**Verified against the live service:** only the basic Resend sending path and its test stack (a successful test e-mail was confirmed).
-
-**Written from the providers' documentation and unit tests, not yet run against the real services:** Resend batches, the Resend bounce webhook, Resend broadcasts and the unsubscribe sync, and every provider other than Resend (useSend, Plunk, Postal, Reloop, Freesend, FreeResend, OCI). Test each one with a small send before relying on it.
-
-The hyvetech features were merged from their fork; their browser end-to-end tests were not run here.
+Confirmed with the real service: basic Resend sending (and the test stack below). **Written from documentation and unit tests, not yet run live:** Resend batches, broadcasts, the bounce webhook and the unsubscribe sync, and every other provider (Amazon SES included). Send a small test with each before relying on it.
 
 ## Known limitations
 
-- Broadcast campaigns send one message to everyone, have no attachments and use anonymous tracking. Unsubscribing in listmonk is not copied to Resend (only the other direction is).
-- Subscribers are one record per e-mail address, shared by the brands they joined (name and attributes are shared); the media library is shared; bounces and complaints apply to every brand.
-- Bounce webhooks exist only for Resend. The other providers' bounces are not recorded.
+- Broadcast campaigns send one message to everybody, have no attachments and use anonymous tracking. Unsubscribing in listmonk is not copied to Resend (only the other direction is).
+- Bounce webhooks exist only for Resend.
 - Notifuse is not supported.
+- Limits inherited from hyvetech's work: see [Hyve.md](Hyve.md#limitations-from-hyvetech).
 
 ## Further reading
 
-- [docs/docs/content/messengers.md](docs/docs/content/messengers.md): every REST API provider, batching, broadcasts, unsubscribe sync.
-- [docs/docs/content/bounces.md](docs/docs/content/bounces.md): the Resend webhook.
-- [FORK_CHANGES.md](FORK_CHANGES.md): every edit to an upstream file.
-- [AGENTS.md](AGENTS.md): how this fork was built with an AI agent: decisions, workflow rules and open items.
-- Upstream's own documentation: [listmonk.app/docs](https://listmonk.app/docs).
+- [docs/docs/content/messengers.md](docs/docs/content/messengers.md) and [bounces.md](docs/docs/content/bounces.md): providers, batching, broadcasts, unsubscribe sync, the Resend webhook.
+- [Listmonk.md](Listmonk.md), [Hyve.md](Hyve.md), [FORK_CHANGES.md](FORK_CHANGES.md) (every edit to an upstream file).
+- [AGENTS.md](AGENTS.md): how this fork was built with an AI agent: rules, decisions, verification status and open items.
 
 ## License
 

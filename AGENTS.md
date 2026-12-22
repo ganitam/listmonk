@@ -28,6 +28,7 @@ This file records what the AI agent (Claude, run through Claude Code) did in thi
 | 3 | `hyve-features`, PR #5 | Merged hyvetech's `brands` branch (about 320 files) and resolved 8 conflicts, taking care that both brand scope and upstream's per-user scope apply (`cmd/import.go`, `cmd/subscribers.go`, `cmd/fork_*`, `internal/subimporter`, frontend lockfile). Rewrote the README with a Resend-feature mapping. |
 | 4 | `resend-broadcast`, PRs #6 and #7 | **Resend broadcast mode**, chosen per campaign as `<sender>#broadcast`. A new table `campaign_broadcasts` (fork migration `f0018`) stores a resumable state machine: new, syncing, ready, sending, sent. The send request is never repeated blindly: if its outcome is unknown the campaign pauses and the broadcast's status at Resend decides on resume. Contacts are created without sending `unsubscribed`, so an opt-out at Resend is never undone. PR #6 was merged into `hyve-features` after #5 had gone to `main`, so PR #7 carried it to `main`. |
 | 5 | `resend-unsub-sync` | A per-sender option for Resend: once a day, read Resend's unsubscribed contacts (`GET /contacts`, read only, paginated) and unsubscribe the matching listmonk subscribers from all active lists (`internal/resendsync`, `cmd/resend_sync.go`). The owner chose "unsubscribe" over "blocklist". README rewritten and this file added. |
+| 6 | `resend-unsub-sync` (same PR) | Added the Amazon SES provider on the owner's request (see verification table), split the README into `README.md`, `Listmonk.md` and `Hyve.md`, and moved agent-related material here. |
 
 ## Design decisions worth knowing
 
@@ -46,7 +47,7 @@ This file records what the AI agent (Claude, run through Claude Code) did in thi
 | Go unit tests (client, batching, retries, webhook signature, settings validation, broadcast state machine, unsubscribe sync) | Pass in the offline harness with `-race`. They are not run by CI. |
 | Compilation of the whole app | Checked by *Build Sanity Check* on every PR; passed on the PRs listed above. |
 | Resend batches, webhook, broadcasts, unsubscribe sync | **Not run live.** Resend's docs do not say what happens when a contact already exists or what the broadcast status values are; the code handles both defensively (fall back to adding the contact to the segment; only status `draft` counts as unsent). |
-| useSend, Plunk, Postal, Reloop, Freesend, FreeResend, OCI | **Not run live.** Built from docs or source. OCI was left untested because the owner has no Oracle account. |
+| useSend, Plunk, Postal, Reloop, Freesend, FreeResend, OCI, Amazon SES | **Not run live.** Built from docs or source. OCI was left untested because the owner has no Oracle account. SES (v2 `SendEmail`, raw MIME, SigV4) was added on request and flagged untested everywhere; its signature code passes AWS's published SigV4 test vector. |
 | Hyve features after the merge | Not run here; their Playwright end-to-end tests were not executed. Two spec files took upstream's side during the merge. |
 | Bounce webhooks for providers other than Resend | Not implemented (useSend and Postal have webhooks that could be added). |
 

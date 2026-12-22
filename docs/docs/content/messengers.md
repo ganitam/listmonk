@@ -64,6 +64,17 @@ Uses the [HTTPS submission API](https://docs.oracle.com/en-us/iaas/Content/Email
 - OCI has no batch endpoint, so *Batch size* doesn't apply. Check your account's sending rate limit and set *Rate limit* accordingly (0 = unlimited).
 - Attachments and inline images are sent as a MIME message. OCI sets the bounce address and handles bounces and complaints itself (suppression list), so there is no listmonk bounce webhook for OCI.
 
+### Amazon SES (REST API)
+
+**Not tested against AWS.** Built from AWS's documentation; the request signing is verified against AWS's published Signature Version 4 example, and the rest by unit tests. Send a small test before relying on it. (SMTP to SES works as before under *Settings -> SMTP* and is not affected.)
+
+- Sends through the SES v2 `SendEmail` API (`POST https://email.<region>.amazonaws.com/v2/email/outbound-emails`), signed with AWS Signature Version 4.
+- Settings: *Region* (for example `eu-west-1`), *Access key ID* and, in the API key field, the *Secret access key*. *Session token* is only for temporary credentials. The IAM user needs `ses:SendEmail` (and `ses:SendRawEmail` for older policies). Use a restricted IAM user, never root keys.
+- The From address or its domain must be verified in SES in that region, and an account still in the SES sandbox can only send to verified addresses.
+- Every message is sent as raw MIME, so attachments, cc/bcc and custom headers work. No batching (SES has no batch endpoint for this API).
+- SES has no idempotency key: if a response is lost and listmonk retries, a message can, rarely, be delivered twice.
+- No bounce webhook here. SES reports bounces through SNS; the existing SES webhook under *Settings -> Bounces* handles that.
+
 ### Resend
 
 - The domain of every From address must be [verified in Resend](https://resend.com/docs/dashboard/domains/introduction).

@@ -40,6 +40,15 @@ const restProviders = {
   postal: { label: 'Postal (self-hosted)', url: 'https://postal.example.com (required)', batch: false, rate: 0, extra: [] },
   reloop: { label: 'Reloop', url: 'https://reloop.sh', batch: false, rate: 0, extra: [] },
   freesend: { label: 'Freesend (self-hosted)', url: 'https://freesend.example.com (required)', batch: false, rate: 0, extra: [] },
+  ses: {
+    label: 'Amazon SES (API, not tested)', url: 'https://email.<region>.amazonaws.com', batch: false, rate: 0,
+    keyLabel: 'Secret access key',
+    extra: [
+      { key: 'region', label: 'Region', placeholder: 'eu-west-1' },
+      { key: 'access_key_id', label: 'Access key ID', placeholder: 'AKIA...' },
+      { key: 'session_token', label: 'Session token (only for temporary credentials)', placeholder: '' },
+    ],
+  },
   freeresend: { label: 'FreeResend (self-hosted)', url: 'https://freeresend.example.com (required)', batch: false, rate: 0, extra: [] },
   oci: {
     label: 'Oracle Cloud (OCI) Email Delivery',
