@@ -78,8 +78,7 @@ func (a *App) viewAnalytics(c *echo.Context, resource string) error {
 
 	getAll, permittedLists := user.GetPermittedLists(auth.PermTypeGet)
 	if resource == models.ResourceCampaigns {
-		getAll, permittedLists = user.GetPermittedLists(auth.PermTypeGet | auth.PermTypeManage)
-		getAll = getAll || user.HasPerm(auth.PermCampaignsGetAll)
+		getAll, permittedLists = user.CampaignLists(auth.PermCampaignsGetAll, auth.PermTypeGet|auth.PermTypeManage) // fork: brand scope
 	}
 
 	items, err := a.core.GetAnalyticsItems(resource, ids, getAll, permittedLists)
@@ -348,7 +347,7 @@ func (a *App) loadCampaignActivity(c *echo.Context, data *analyticsView, ids []i
 		}
 
 		// Check if the user has permission to view this subscriber's activity.
-		if !user.HasPerm(auth.PermSubscribersGetAll) {
+		if !user.HasPerm(auth.PermSubscribersGetAll) || user.BrandScoped() { // fork: brand scope
 			if err := a.hasSubPerm(user, auth.PermTypeGet, []int{id}, false); err != nil {
 				return err
 			}
@@ -370,7 +369,8 @@ func (a *App) loadCampaignActivity(c *echo.Context, data *analyticsView, ids []i
 		}
 	} else {
 		all, lists := user.GetPermittedLists(auth.PermTypeGet)
-		rows, err := a.core.GetCampaignActivity(ids, data.FromInput, data.ToInput, all || user.HasPerm(auth.PermSubscribersGetAll), lists, pg.Offset, pg.Limit)
+		allSubs := all || (user.HasPerm(auth.PermSubscribersGetAll) && !user.BrandScoped()) // fork: brand scope
+		rows, err := a.core.GetCampaignActivity(ids, data.FromInput, data.ToInput, allSubs, lists, pg.Offset, pg.Limit)
 		if err != nil {
 			return err
 		}

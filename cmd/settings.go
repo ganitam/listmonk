@@ -268,6 +268,9 @@ func (a *App) prepareSettings(set *models.Settings, cur models.Settings) error {
 
 	// Always remove the trailing slash from the app root URL.
 	set.AppRootURL = strings.TrimRight(set.AppRootURL, "/")
+	if err := a.validateAdminURL(set); err != nil { // fork
+		return err
+	}
 
 	// Bounce boxes.
 	for i, s := range set.BounceBoxes {
@@ -429,6 +432,14 @@ func (a *App) UpdateSettingsByKey(c *echo.Context) error {
 	var b json.RawMessage
 	if err := c.Bind(&b); err != nil {
 		return err
+	}
+
+	// fork: automation.* settings aren't in models.Settings.
+	if ok, err := a.updateForkSetting(key, b); ok {
+		if err != nil {
+			return err
+		}
+		return a.handleSettingsRestart(c)
 	}
 
 	cur, err := a.core.GetSettings()

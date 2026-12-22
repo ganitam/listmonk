@@ -70,6 +70,11 @@ func (a *App) SendTxMessage(c *echo.Context) error {
 	} else {
 		m = r
 	}
+	if r, err := a.checkTxBrand(c, m); err != nil { // fork: brand scope
+		return err
+	} else {
+		m = r
+	}
 
 	// Enforce subscriber read permission.
 	user := auth.GetUser(c)

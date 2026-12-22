@@ -115,13 +115,23 @@ SELECT id from sub;
 -- Upserts a subscriber where existing subscribers get their names and attributes overwritten.
 -- If $7 = true, update name/attribs. If $8 = true, update subscription status.
 -- $9 restricts existing subscribers to manageable lists; NULL permits all lists.
-WITH sub AS (
+-- Fork: name/attribs are never overwritten for a subscriber who belongs to a brand
+-- other than the imported lists' brand ("other"); "kept" reports it.
+WITH other AS (
+    SELECT EXISTS (
+        SELECT 1 FROM subscribers s2
+        JOIN subscriber_lists x ON x.subscriber_id = s2.id
+        JOIN lists l ON l.id = x.list_id
+        WHERE s2.email = $2 AND l.brand_id NOT IN (SELECT brand_id FROM lists WHERE id = ANY($5::INT[]))
+    ) AS v
+),
+sub AS (
     INSERT INTO subscribers as s (uuid, email, name, attribs, status)
     VALUES($1, $2, $3, $4, 'enabled')
     ON CONFLICT (email)
     DO UPDATE SET
-        name=(CASE WHEN $7 THEN $3 ELSE s.name END),
-        attribs=(CASE WHEN $7 THEN $4 ELSE s.attribs END),
+        name=(CASE WHEN $7 AND NOT (SELECT v FROM other) THEN $3 ELSE s.name END),
+        attribs=(CASE WHEN $7 AND NOT (SELECT v FROM other) THEN $4 ELSE s.attribs END),
         updated_at=NOW()
     WHERE $9::INT[] IS NULL OR EXISTS (
         SELECT 1 FROM subscriber_lists
@@ -137,7 +147,7 @@ subs AS (
     SET updated_at = NOW(),
         status = CASE WHEN $8 THEN EXCLUDED.status ELSE subscriber_lists.status END
 )
-SELECT uuid, id from sub;
+SELECT uuid, id, ($7 AND (SELECT v FROM other)) AS kept from sub;
 
 -- name: upsert-blocklist-subscriber
 -- Upserts a subscriber where the update will only set the status to blocklisted

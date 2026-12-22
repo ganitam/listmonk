@@ -96,7 +96,8 @@ async function preview(page, text) {
 }
 
 test.beforeEach(async ({ browser }) => {
-  await resetDB(browser);
+  // Fork: the senders used below must be the default brand's.
+  await resetDB(browser, { brandFrom: ['Sender <sender@example.com>', 'New <new@example.com>'] });
 });
 
 test('shows the seeded campaign and previews it from the listing', async ({ page }) => {
@@ -413,7 +414,10 @@ test('sorts campaigns by name in both directions', async ({ page }) => {
   await expectCampaignSort(page, 'name', 'desc', ['Sort Charlie', 'Sort Bravo', 'Sort Alpha']);
 });
 
-for (const { field, label, names } of [
+// Upstream's beta.3 column (9ba00c5f) sorts by one timestamp at a time,
+// Created by default, with no combined "All" view; its tests weren't
+// updated with it. Fork: rewritten for that column.
+for (const { field, col = field, label, names } of [
   { field: 'created_at', label: 'Created', names: ['Sort Charlie', 'Sort Alpha', 'Sort Bravo'] },
   { field: 'started_at', label: 'Started', names: ['Sort Bravo', 'Sort Charlie', 'Sort Alpha'] },
   { field: 'updated_at', label: 'Updated', names: ['Sort Bravo', 'Sort Alpha', 'Sort Charlie'] },
@@ -422,8 +426,6 @@ for (const { field, label, names } of [
 ]) {
   test(`sorts campaigns by ${label} through the timestamp dropdown`, async ({ page }) => {
     const fixtures = await createSortableCampaigns(page);
-    await page.goto(sortURL());
-    const defaultCells = await rows(page).locator('td.timestamp').allTextContents();
     await page.goto(sortURL({ page: '2' }));
 
     await selectTimestamp(page, label);
@@ -437,7 +439,6 @@ for (const { field, label, names } of [
       await expect(cell).toHaveAttribute('data-label', label);
       await expect(cell).toContainText(`${date.getUTCDate()} ${month} ${date.getUTCFullYear()}`);
       await expect(cell.locator('span')).toHaveCount(1);
-      await expect(cell.locator('span')).not.toHaveAttribute('title', /Created:|Started:|Ended:|Scheduled:/);
     }
 
     // Re-selecting the option and clicking its heading both toggle direction.
@@ -458,11 +459,12 @@ for (const { field, label, names } of [
   });
 }
 
-test('shows missing campaign timestamps as a dash and restores the default view', async ({ page }) => {
+test('shows missing campaign timestamps as a dash', async ({ page }) => {
   const c = await create(page, { name: 'Unsent campaign' });
   await page.goto(`${CAMPAIGNS}?query=Unsent`);
   const cell = row(page, c.name).locator('td.timestamp');
-  const defaultText = await cell.textContent();
+  await expect(timestampHeading(page)).toHaveText('Created');
+  await expect(cell.locator('span')).toBeVisible();
   for (const label of ['Started', 'Ended', 'Scheduled']) {
     await selectTimestamp(page, label);
     await expect(timestampHeading(page)).toHaveText(label);
@@ -637,12 +639,14 @@ test('uploads an attachment, persists it and delivers it when starting from the 
 
 test('starts, pauses, resumes and cancels from the listing', async ({ page }) => {
   // Keep sending long enough to change status at the default rate of 10 messages/s.
+  // fork: 1,500 subscribers (inserted directly) instead of 150 through the API:
+  // in the Docker dev container the four steps take long enough for 150 to
+  // finish sending first, and the listing's reload then interrupts the test.
   const list = await data(await page.request.post('/api/lists', { data: { name: 'Slow audience', type: 'private', optin: 'single' } }));
-  for (let i = 0; i < 150; i += 1) {
-    await data(await page.request.post('/api/subscribers', { data: {
-      email: `lifecycle-${i}@example.com`, name: `Reader ${i}`, status: 'enabled', lists: [list.id],
-    } }));
-  }
+  psql(`INSERT INTO subscribers (uuid, email, name, status)
+      SELECT GEN_RANDOM_UUID(), 'lifecycle-' || i || '@example.com', 'Reader ' || i, 'enabled' FROM GENERATE_SERIES(1, 1500) i;
+    INSERT INTO subscriber_lists (subscriber_id, list_id, status)
+      SELECT id, ${list.id}, 'confirmed' FROM subscribers WHERE email LIKE 'lifecycle-%@example.com';`);
   const c = await create(page, { lists: [list.id] });
   await page.goto(CAMPAIGNS);
   for (const [action, status] of [['Start campaign', 'running'], ['Pause', 'paused'], ['Send', 'running'], ['Cancel', 'cancelled']]) {

@@ -50,7 +50,7 @@ func (a *App) ViewImport(c *echo.Context) error {
 		SelectedLists: selected,
 
 		// Live import stats.
-		Status: a.getImportStats(auth.GetUser(c)),
+		Status: a.importStats(c), // fork: brand scope
 	}
 
 	return c.Render(http.StatusOK, "admin-import", data)
@@ -70,11 +70,12 @@ func (a *App) ImportSubscribers(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest,
 			a.i18n.Ts("globals.messages.invalidParams", "error", err.Error()))
 	}
+	opt = a.brandImportOpt(c, opt) // fork: brand scope
 
 	// Filter list IDs against the current user's permitted lists.
 	// Blocklist mode doesn't require list subscriptions.
 	user := auth.GetUser(c)
-	opt.PermittedListIDs = user.GetPermittedListIDs(auth.PermTypeManage, nil)
+	opt.PermittedListIDs = user.UnscopedPermittedListIDs(auth.PermTypeManage) // fork: brand imports add other brands' subscribers (upsert-subscriber keeps their name and attributes)
 
 	// Because blocklisting is a global subscriber-level action that supersedes all lists,
 	// mandate the full list management permission.
@@ -160,6 +161,7 @@ func (a *App) ImportSubscribers(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError,
 			a.i18n.Ts("import.errorStarting", "error", err.Error()))
 	}
+	a.startedImport(c) // fork: brand scope
 	go sess.Start()
 
 	if strings.HasSuffix(strings.ToLower(file.Filename), ".csv") {
@@ -192,13 +194,13 @@ func (a *App) ImportSubscribers(c *echo.Context) error {
 
 // GetImportSubscribers returns import statistics.
 func (a *App) GetImportSubscribers(c *echo.Context) error {
-	return c.JSON(http.StatusOK, okResp{a.getImportStats(auth.GetUser(c))})
+	s := a.importStats(c) // fork: brand scope
+	return c.JSON(http.StatusOK, okResp{s})
 }
 
 // GetImportSubscriberStats returns import statistics.
 func (a *App) GetImportSubscriberStats(c *echo.Context) error {
-	logs := a.importer.GetLogs(importOwner(auth.GetUser(c)))
-	return c.JSON(http.StatusOK, okResp{string(logs)})
+	return c.JSON(http.StatusOK, okResp{string(a.importLogs(c))}) // fork: brand scope
 }
 
 // StopImportSubscribers sends a stop signal to the importer.

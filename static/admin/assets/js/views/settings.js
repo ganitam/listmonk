@@ -141,7 +141,8 @@ function component(settings, userRoles, listRoles) {
       this.$nextTick(() => this.buildSearchIndex());
       this.$watch("form['security.oidc'].enabled", (enabled) => {
         if (enabled && !this.form['security.oidc'].redirect_url) {
-          this.form['security.oidc'].redirect_url = `${this.form['app.root_url'].replace(/\/+$/, '')}/auth/oidc`;
+          // fork: /auth/oidc is served on the admin URL.
+          this.form['security.oidc'].redirect_url = `${(this.form['app.admin_url'] || this.form['app.root_url']).replace(/\/+$/, '')}/auth/oidc`;
         }
       });
     },
