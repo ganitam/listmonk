@@ -370,3 +370,28 @@ func HasTplExpr(s string) bool {
 	_, after, ok := strings.Cut(s, "{{")
 	return ok && strings.Contains(after, "}}")
 }
+
+// Broadcast delivery states of a campaign sent as one provider broadcast.
+const (
+	BroadcastStateNew     = "new"     // nothing done yet
+	BroadcastStateSyncing = "syncing" // segment exists, contacts being added
+	BroadcastStateReady   = "ready"   // draft broadcast created
+	BroadcastStateSending = "sending" // send requested, result not yet confirmed
+	BroadcastStateSent    = "sent"    // provider accepted the broadcast
+)
+
+// BroadcastSuffix is appended to a REST API messenger's name to choose to
+// deliver a campaign as a provider broadcast, eg: "resend#broadcast".
+const BroadcastSuffix = "#broadcast"
+
+// CampaignBroadcast is the persisted delivery state of a broadcast campaign.
+type CampaignBroadcast struct {
+	CampaignID    int    `db:"campaign_id"`
+	Messenger     string `db:"messenger"`
+	SegmentID     string `db:"segment_id"`
+	BroadcastID   string `db:"broadcast_id"`
+	State         string `db:"state"`
+	SyncedThrough int    `db:"synced_through"`
+	Contacts      int    `db:"contacts"`
+	LastError     string `db:"last_error"`
+}

@@ -49,6 +49,7 @@
 					<select id="messenger" name="messenger" x-model="form.messenger" :disabled="!canEdit" required>
 						{{- range $root.ConfigJS.Messengers }}<option value="{{ . }}">{{ . }}</option>{{ end }}
 					</select>
+					<small x-show="(form.messenger || '').endsWith('#broadcast')">{{ $root.L.T "campaigns.broadcastHelp" }}</small>
 				</label>
 
 				<label data-field for="content_type">

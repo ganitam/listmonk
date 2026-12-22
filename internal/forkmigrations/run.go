@@ -46,6 +46,7 @@ var migrations = []migration{
 	{"f0015", f0015SendCounts},
 	{"f0016", f0016EventCounts},
 	{"f0017", f0017UniqueOpens},
+	{"f0018", f0018CampaignBroadcasts},
 }
 
 // forkViews, forkTables and forkTypes are the views, tables and types
@@ -53,7 +54,7 @@ var migrations = []migration{
 // migration adds one.
 var (
 	forkViews  = []string{"brand_subscriptions"}
-	forkTables = []string{"fork_event_counts", "fork_send_counts", "link_aliases", "legacy_campaign_hosts", "rule_runs", "rules", "fork_alerts", "sequence_sends", "sequence_enrollments", "sequence_steps", "sequences", "fork_cursors", "pending_form_tags", "subscriber_events", "subscriber_tags", "tags", "user_brands", "campaign_brands", "brands"}
+	forkTables = []string{"campaign_broadcasts", "fork_event_counts", "fork_send_counts", "link_aliases", "legacy_campaign_hosts", "rule_runs", "rules", "fork_alerts", "sequence_sends", "sequence_enrollments", "sequence_steps", "sequences", "fork_cursors", "pending_form_tags", "subscriber_events", "subscriber_tags", "tags", "user_brands", "campaign_brands", "brands"}
 	forkTypes  = []string{"rule_run_status", "rule_origin", "sequence_send_status", "enrollment_via", "enrollment_stop_reason", "enrollment_status",
 		"sequence_delay_unit", "sequence_step_status", "sequence_resubscribe", "sequence_trigger", "sequence_status",
 		"subscriber_event_type", "tag_source"}
