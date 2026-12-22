@@ -86,10 +86,16 @@ Differences from normal sending:
 - One message for everyone. The first name, last name and the unsubscribe link are filled in by Resend (`{{ .Subscriber.FirstName }}` and `{{ UnsubscribeURL }}` work; other subscriber attributes do not).
 - No attachments or inline images. `{{ ManageURL }}`, `{{ MessageURL }}` and `{{ OptinURL }}` links don't work.
 - Link and open tracking is anonymous, as with *individual tracking* turned off.
-- A recipient who unsubscribes with Resend's link is unsubscribed in Resend only, and is not synced back to listmonk. Resend keeps skipping them in later broadcasts, but listmonk still lists them as subscribed.
+- A recipient who unsubscribes with Resend's link is unsubscribed in Resend only. Turn on the daily unsubscribe sync (below) to bring that back into listmonk.
 - Subscribers added or blocklisted after the audience was built are not reflected.
 - Bounces are recorded by e-mail address, as broadcast e-mails carry no listmonk tags.
 - Check your Resend plan's contact and broadcast limits.
+
+#### Daily sync of Resend unsubscribes
+
+On a Resend sender, set *Daily sync of Resend unsubscribes* to *On* (*Settings -> REST API Send*, then restart when asked). Three minutes after start and then every 24 hours, listmonk reads Resend's contacts (read only, `GET /contacts`, 100 per page) and, for every contact that is unsubscribed there, unsubscribes the listmonk subscriber with the same e-mail address from all their lists. Blocklisted subscribers and e-mails listmonk doesn't know are skipped, and running it again changes nothing. The log shows `resend unsubscribe sync (<name>): unsubscribed N subscriber(s)`.
+
+It is one way (Resend to listmonk). Unsubscribing in listmonk is not pushed to Resend, which is fine because a broadcast only goes to the campaign's own audience. The Resend API key needs full access to read contacts, and the sync covers every contact in the Resend account, not only those from listmonk.
 
 ### Not supported: Notifuse
 

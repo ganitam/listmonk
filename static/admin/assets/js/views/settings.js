@@ -25,7 +25,16 @@ const smtpTemplates = {
 // endpoint, a default rate limit, how the API key is labelled, and extra
 // provider specific fields (stored in item.extra).
 const restProviders = {
-  resend: { label: 'Resend', url: 'https://api.resend.com', batch: true, rate: 2, extra: [] },
+  resend: {
+    label: 'Resend', url: 'https://api.resend.com', batch: true, rate: 2,
+    extra: [
+      {
+        key: 'sync_unsubscribes', label: 'Daily sync of Resend unsubscribes', type: 'select',
+        options: [['', 'Off'], ['true', 'On: unsubscribe these subscribers in listmonk']],
+        help: 'Once a day, contacts that unsubscribed through a Resend link (broadcasts) are unsubscribed from all their lists here. Needs an API key with full access.',
+      },
+    ],
+  },
   usesend: { label: 'useSend', url: 'https://app.usesend.com/api', batch: true, rate: 0, extra: [] },
   plunk: { label: 'Plunk', url: 'https://next-api.useplunk.com', batch: false, rate: 0, extra: [] },
   postal: { label: 'Postal (self-hosted)', url: 'https://postal.example.com (required)', batch: false, rate: 0, extra: [] },

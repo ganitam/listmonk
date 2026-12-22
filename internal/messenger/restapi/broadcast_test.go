@@ -166,3 +166,47 @@ func TestBroadcastOnlyResend(t *testing.T) {
 		t.Fatal("plunk must not support broadcasts")
 	}
 }
+
+func TestListUnsubscribedPaginates(t *testing.T) {
+	page := func(prefix string, n int, unsubEvery int) string {
+		var items []string
+		for i := 0; i < n; i++ {
+			id := prefix + string(rune('a'+i%26)) + string(rune('a'+i/26))
+			items = append(items, `{"id":"`+id+`","email":"`+id+`@x.com","unsubscribed":`+map[bool]string{true: "true", false: "false"}[i%unsubEvery == 0]+`}`)
+		}
+		return `{"object":"list","data":[` + strings.Join(items, ",") + `]}`
+	}
+	bc, reqs := newBC(t, func(w http.ResponseWriter, r *http.Request, n int) {
+		if n == 1 {
+			if r.URL.Query().Get("after") != "" || r.URL.Query().Get("limit") != "100" {
+				t.Errorf("first query %s", r.URL.RawQuery)
+			}
+			w.Write([]byte(page("p", 100, 50))) // 2 unsubscribed
+			return
+		}
+		if r.URL.Query().Get("after") != "pvd" { // id of the 100th item
+			t.Errorf("after=%q", r.URL.Query().Get("after"))
+		}
+		w.Write([]byte(page("q", 3, 1))) // 3 unsubscribed, short page
+	})
+	got, err := bc.ListUnsubscribed()
+	if err != nil || len(got) != 5 || len(*reqs) != 2 {
+		t.Fatalf("got=%v err=%v reqs=%d", got, err, len(*reqs))
+	}
+	if (*reqs)[0].Method != "GET" {
+		t.Fatal("must only read")
+	}
+}
+
+func TestListUnsubscribedStuckCursor(t *testing.T) {
+	var items []string
+	for i := 0; i < 100; i++ {
+		items = append(items, `{"id":"same","email":"a@x.com","unsubscribed":false}`)
+	}
+	bc, _ := newBC(t, func(w http.ResponseWriter, r *http.Request, n int) {
+		w.Write([]byte(`{"data":[` + strings.Join(items, ",") + `]}`))
+	})
+	if _, err := bc.ListUnsubscribed(); err == nil {
+		t.Fatal("expected pagination error")
+	}
+}

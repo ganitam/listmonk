@@ -240,3 +240,61 @@ func (c *BroadcastClient) BroadcastStatus(id string) (string, error) {
 	}
 	return strings.ToLower(r.Status), nil
 }
+
+// ExtraSyncUnsubscribes is the sender setting (Extra) that turns on the
+// daily import of the provider's unsubscribed contacts.
+const ExtraSyncUnsubscribes = "sync_unsubscribes"
+
+// Extra returns a provider specific setting of the sender.
+func (m *Messenger) Extra(key string) string {
+	return m.o.Extra[key]
+}
+
+// ListUnsubscribed returns the e-mail addresses of all contacts that are
+// unsubscribed at the provider. It only reads.
+func (c *BroadcastClient) ListUnsubscribed() ([]string, error) {
+	const limit = 100
+
+	var (
+		out    []string
+		after  string
+		cursor = map[string]bool{}
+	)
+	for {
+		path := fmt.Sprintf("/contacts?limit=%d", limit)
+		if after != "" {
+			path += "&after=" + url.QueryEscape(after)
+		}
+		b, err := c.call(http.MethodGet, path, nil, "", true)
+		if err != nil {
+			return nil, err
+		}
+
+		var r struct {
+			Data []struct {
+				ID           string `json:"id"`
+				Email        string `json:"email"`
+				Unsubscribed bool   `json:"unsubscribed"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(b, &r); err != nil {
+			return nil, fmt.Errorf("resend: unexpected response: %w", err)
+		}
+		for _, d := range r.Data {
+			if d.Unsubscribed && d.Email != "" {
+				out = append(out, d.Email)
+			}
+		}
+
+		// A short page is the last one. The cursor check stops a provider
+		// that ignores "after" from looping forever.
+		if len(r.Data) < limit {
+			return out, nil
+		}
+		after = r.Data[len(r.Data)-1].ID
+		if after == "" || cursor[after] {
+			return nil, fmt.Errorf("resend: contact list pagination did not advance")
+		}
+		cursor[after] = true
+	}
+}

@@ -284,6 +284,7 @@ func main() {
 
 	// Start cronjobs.
 	initCron(core, db)
+	initResendUnsubSync(core, msgrs)
 
 	// Start the campaign manager workers. The campaign batches (fetch from DB, push out
 	// messages) get processed at the specified interval.

@@ -54,7 +54,15 @@
 						<template x-for="f in (restProviders[item.provider]?.extra || [])" :key="f.key">
 							<label data-field>
 								<span x-text="f.label"></span>
-								<input maxlength="300" :placeholder="f.placeholder" x-model="item.extra[f.key]" />
+								<template x-if="f.type === 'select'">
+									<select x-model="item.extra[f.key]">
+										<template x-for="o in f.options" :key="o[0]"><option :value="o[0]" x-text="o[1]"></option></template>
+									</select>
+								</template>
+								<template x-if="f.type !== 'select'">
+									<input maxlength="300" :placeholder="f.placeholder" x-model="item.extra[f.key]" />
+								</template>
+								<small data-hint x-show="f.help" x-text="f.help"></small>
 							</label>
 						</template>
 
