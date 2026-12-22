@@ -1,26 +1,78 @@
 # Messengers
 
-## Resend (built-in e-mail over HTTP)
+## REST API Send (built-in e-mail over HTTP)
 
-listmonk can send e-mails through the [Resend](https://resend.com) HTTP API instead of SMTP. Add one or more senders under *Settings -> Resend*, then pick the sender by name on a campaign, or in the `messenger` field of a [transactional](apis/transactional.md) request. It appears in the campaign messenger list alongside `email` and any custom messengers.
+listmonk can send e-mails through the HTTP API of a transactional e-mail service instead of SMTP. Add one or more senders under *Settings -> REST API Send*, choose the provider, then pick the sender by name on a campaign, or in the `messenger` field of a [transactional](apis/transactional.md) request. It appears in the campaign messenger list alongside `email` and any custom messengers.
+
+Supported providers: Resend, useSend, Plunk, Postal, Reloop, Freesend, FreeResend, Oracle Cloud (OCI) Email Delivery. Each sender is its own entry in the list (like SMTP servers), so any number of senders of any provider can be added; use the "+ provider" buttons to add one.
 
 | Field | Description |
 |:------|:------------|
+| Provider | The e-mail service. |
 | Name | Unique name (alphanumeric / dash) used to select the sender. It must not collide with the name of any other messenger. |
-| API key | Resend API key. It is stored in the database and never shown again; leave the field untouched to keep the saved key. |
-| URL | Optional API base URL. Defaults to `https://api.resend.com`. |
-| Rate limit | Max API requests per second. Resend accounts default to 2 requests/sec, so the default here is 2. `0` disables the limiter. |
+| API key | The provider's API key. It is stored in the database and never shown again; leave the field untouched to keep the saved key. |
+| URL | Optional API base URL. Defaults to the provider's public API. |
+| Rate limit | Max API requests per second (Resend accounts default to 2). `0` disables the limiter. |
 | Retries | Number of times a failed send is retried (0-10). Rate limiting (HTTP 429), transient server errors (5xx) and network errors are retried with backoff, honouring `Retry-After`. Permanent errors such as an unverified domain are not retried. |
+| Batch size | Messages per API request for providers with a batch endpoint (Resend: up to 100). `0` disables batching. |
 | Max connections, timeout | HTTP connection limit and per-request timeout. |
 
 Things to know:
 
-- The domain of every From address must be [verified in Resend](https://resend.com/docs/dashboard/domains/introduction).
-- Each message is one API request. Every send carries an idempotency key that is reused across retries, so a retry after a lost response does not deliver the message twice.
-- `List-Unsubscribe`, `List-Unsubscribe-Post`, the `X-Listmonk-*` headers and any custom campaign headers are passed through. `Cc`, `Bcc` and `Reply-To` headers are sent using Resend's dedicated fields. `Return-Path` and `Message-Id` headers cannot be set, as Resend manages them.
-- Attachments and inline (CID) images are supported. Resend limits the total message size, see its documentation.
-- Bounces are not received through this sender. Use the [bounce webhook or mailbox](bounces.md) options to track bounces.
+- Every send carries an idempotency key (where the provider supports one) that is reused across retries, so a retry after a lost response does not deliver the message twice.
+- `List-Unsubscribe`, `List-Unsubscribe-Post`, the `X-Listmonk-*` headers and any custom campaign headers are passed through. `Cc`, `Bcc` and `Reply-To` headers use the provider's dedicated fields. Headers the provider manages itself (`Return-Path`, `Message-Id`) cannot be set.
+- Attachments and inline (CID) images are supported where the provider supports them.
 - Changing these settings restarts the app, like any other settings change.
+
+### Batching
+
+With a batch size above 1, messages are grouped into one API request. A message waits at most about 250 ms for its batch to fill. Each message still gets its own result, so campaign error counts stay accurate. Batches only fill as fast as messages are sent in parallel, so set *Settings -> Performance -> Concurrency* to at least the batch size. Messages with attachments are sent individually. If a provider rejects a batch as invalid, the messages are re-sent one by one, so a single bad message does not fail the rest. A batch that fails with a temporary error is retried as a whole.
+
+At Resend's default 2 requests/sec limit, batches of 100 allow around 200 e-mails/sec instead of 2.
+
+### useSend
+
+[useSend](https://usesend.com) (open source, also self-hostable). Use an API key from its Developer Settings. For a self-hosted instance set the URL to `https://<your-host>/api`. Batches of up to 100 are supported, and retries reuse an idempotency key. The From domain must be verified in useSend. There is no listmonk bounce webhook for useSend yet.
+
+### Plunk
+
+[Plunk](https://www.useplunk.com) (open source, also self-hostable). Use a **secret** key (`sk_...`); public keys are rejected. Plunk's API has no Cc/Bcc (such messages are refused), takes an HTML body only (plain text campaigns are wrapped in HTML), and has no batch endpoint. Each send creates or updates a contact in Plunk. Retries reuse an idempotency key. Set the URL if you self-host.
+
+### Postal
+
+[Postal](https://docs.postalserver.io) is self-hosted, so the **URL is required** (eg: `https://postal.example.com`). The API key is a server API credential of type API. The From address must belong to a domain verified on that server. Postal reports errors in a 200 response; listmonk treats them as failed sends. The campaign UUID is sent as Postal's message tag. To process bounces, configure Postal to deliver them, see its webhook docs (there is no listmonk webhook handler for Postal yet).
+
+### Reloop
+
+[Reloop](https://reloop.sh): use an API key (`rl_...`), sent in the `x-api-key` header. Headers, tags (campaign and subscriber UUIDs), attachments and idempotent retries are supported. There is no batch endpoint used.
+
+### Freesend and FreeResend (self-hosted)
+
+Two small open source HTTP APIs that you host yourself, so the **URL is required**: [Freesend](https://github.com/mokshablr/Freesend) (in front of your own SMTP server; endpoint `/api/send-email`) and [FreeResend](https://github.com/eibrahim/freeresend) (in front of AWS SES; endpoint `/api/emails`). Their APIs have limits that listmonk can't work around:
+
+- Neither accepts custom headers, so the `List-Unsubscribe` headers (one-click unsubscribe) are not sent. Prefer SMTP or another provider for large campaigns to the public.
+- FreeResend only accepts bare e-mail addresses, so the display name of the From address is dropped.
+- Neither has a batch endpoint or idempotency keys, so a retry after a lost response can very rarely deliver a message twice.
+
+### Oracle Cloud (OCI) Email Delivery
+
+Uses the [HTTPS submission API](https://docs.oracle.com/en-us/iaas/Content/Email/Concepts/email-submission-using-https.htm) (`SubmitEmail`, and `SubmitRawEmail` for messages with attachments). Requests are signed with an IAM user's [API signing key](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/credentials.htm).
+
+- Fill in the region, tenancy OCID, user OCID, the key's fingerprint, the compartment OCID that holds your Approved Senders, and paste the private key (PEM, without a passphrase) as the API key. The key is stored in the database and never shown again.
+- The From address of every message must be an Approved Sender in that compartment, and the user needs a policy allowing it to submit e-mail in the compartment (see the Email Delivery docs).
+- The URL defaults to `https://cell0.submit.email.<region>.oci.oraclecloud.com`. If the *Public Endpoint* on the Email Delivery > Configuration page of the console differs, enter that as the URL.
+- OCI has no batch endpoint, so *Batch size* doesn't apply. Check your account's sending rate limit and set *Rate limit* accordingly (0 = unlimited).
+- Attachments and inline images are sent as a MIME message. OCI sets the bounce address and handles bounces and complaints itself (suppression list), so there is no listmonk bounce webhook for OCI.
+
+### Resend
+
+- The domain of every From address must be [verified in Resend](https://resend.com/docs/dashboard/domains/introduction).
+- Each message is tagged with its campaign and subscriber UUIDs (`listmonk_campaign`, `listmonk_subscriber`) so that bounce webhooks can be attributed.
+- To record bounces and spam complaints, add a webhook in the Resend dashboard pointing to `https://listmonk.yoursite.com/webhooks/service/resend` for the `email.bounced` and `email.complained` events. Paste its signing secret (`whsec_...`) in *Settings -> Bounces -> Resend*. See [bounces](bounces.md).
+
+### Not supported: Notifuse
+
+[Notifuse](https://github.com/Notifuse/notifuse) was evaluated and has no sender here. Its transactional API only triggers a pre-defined notification (by ID, with data for its template) to a contact, and the sender comes from the integration. It can't send a message with listmonk's own subject and rendered body, so it doesn't fit a sender that delivers what listmonk has already rendered.
 
 ## Custom HTTP messengers
 

@@ -140,17 +140,12 @@ type Settings struct {
 		MaxMsgRetries int    `json:"max_msg_retries"`
 	} `json:"messengers"`
 
-	Resend []struct {
-		UUID          string `json:"uuid"`
-		Enabled       bool   `json:"enabled"`
-		Name          string `json:"name"`
-		RootURL       string `json:"root_url"`
-		APIKey        string `json:"api_key,omitempty"`
-		MaxConns      int    `json:"max_conns"`
-		Timeout       string `json:"timeout"`
-		MaxMsgRetries int    `json:"max_msg_retries"`
-		RateLimit     int    `json:"rate_limit"`
-	} `json:"resend"`
+	// REST API senders (Resend and other HTTP API e-mail providers).
+	RESTAPI []RESTAPISender `json:"rest_api"`
+
+	// Resend is the legacy (pre "REST API Send") settings key. Its items are
+	// converted into RESTAPI on read and it is always saved empty.
+	Resend []RESTAPISender `json:"resend"`
 
 	BounceEnabled        bool `json:"bounce.enabled"`
 	BounceEnableWebhooks bool `json:"bounce.webhooks_enabled"`
@@ -184,6 +179,10 @@ type Settings struct {
 		Enabled bool   `json:"enabled"`
 		Key     string `json:"key"`
 	} `json:"bounce.lettermint"`
+	BounceResend struct {
+		Enabled bool   `json:"enabled"`
+		Key     string `json:"key"`
+	} `json:"bounce.resend"`
 	BounceBoxes []struct {
 		UUID          string `json:"uuid"`
 		Enabled       bool   `json:"enabled"`
@@ -208,4 +207,35 @@ type Settings struct {
 	AdminCustomJS   string `json:"appearance.admin.custom_js"`
 	PublicCustomCSS string `json:"appearance.public.custom_css"`
 	PublicCustomJS  string `json:"appearance.public.custom_js"`
+}
+
+// RESTAPISender is a messenger that sends e-mails via an HTTP API of a
+// transactional e-mail provider.
+type RESTAPISender struct {
+	UUID          string `json:"uuid"`
+	Enabled       bool   `json:"enabled"`
+	Name          string `json:"name"`
+	Provider      string `json:"provider"`
+	RootURL       string `json:"root_url"`
+	APIKey        string `json:"api_key,omitempty"`
+	MaxConns      int    `json:"max_conns"`
+	Timeout       string `json:"timeout"`
+	MaxMsgRetries int    `json:"max_msg_retries"`
+	RateLimit     int    `json:"rate_limit"`
+	BatchSize     int    `json:"batch_size"`
+
+	// Provider specific settings (eg: OCI region and account IDs).
+	Extra map[string]string `json:"extra"`
+}
+
+// MigrateLegacyResend moves senders saved under the legacy "resend" settings
+// key to RESTAPI (as provider "resend"), when RESTAPI has none yet.
+func (s *Settings) MigrateLegacyResend() {
+	if len(s.RESTAPI) == 0 {
+		for _, r := range s.Resend {
+			r.Provider = "resend"
+			s.RESTAPI = append(s.RESTAPI, r)
+		}
+	}
+	s.Resend = nil
 }

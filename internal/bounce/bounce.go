@@ -47,6 +47,10 @@ type Opt struct {
 		Enabled bool
 		Key     string
 	}
+	Resend struct {
+		Enabled bool
+		Key     string
+	}
 
 	RecordBounceCB func(models.Bounce) error
 }
@@ -61,6 +65,7 @@ type Manager struct {
 	Postmark     *webhooks.Postmark
 	Forwardemail *webhooks.Forwardemail
 	Lettermint   *webhooks.Lettermint
+	Resend       *webhooks.Resend
 	queries      *Queries
 	opt          Opt
 	log          *log.Logger
@@ -119,6 +124,15 @@ func New(opt Opt, q *Queries, lo *log.Logger) (*Manager, error) {
 
 		if opt.Lettermint.Enabled {
 			m.Lettermint = webhooks.NewLettermint([]byte(opt.Lettermint.Key))
+		}
+
+		if opt.Resend.Enabled {
+			rs, err := webhooks.NewResend(opt.Resend.Key)
+			if err != nil {
+				lo.Printf("error initializing resend webhooks: %v", err)
+			} else {
+				m.Resend = rs
+			}
 		}
 	}
 

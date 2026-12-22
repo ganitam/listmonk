@@ -39,10 +39,10 @@ func defaultSettings(t *testing.T) models.Settings {
 	return s
 }
 
-// setResend replaces the Resend senders in the settings with the given JSON.
-func setResend(t *testing.T, s *models.Settings, js string) {
+// setREST replaces the REST API senders in the settings with the given JSON.
+func setREST(t *testing.T, s *models.Settings, js string) {
 	t.Helper()
-	if err := json.Unmarshal([]byte(js), &s.Resend); err != nil {
+	if err := json.Unmarshal([]byte(js), &s.RESTAPI); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -155,28 +155,41 @@ func TestSettingsValidation(t *testing.T) {
 		s.SMTP[1].MaxConns = 0
 	}, "")
 	resend := func(js string) func(*models.Settings) {
-		return func(s *models.Settings) { setResend(t, s, js) }
+		return func(s *models.Settings) { setREST(t, s, js) }
 	}
 	const okResend = `"name":"r","enabled":true,"api_key":"re_x","timeout":"10s","max_conns":10,"max_msg_retries":3,"rate_limit":2`
 	f(resend(`[{`+okResend+`}]`), "")
 	f(resend(`[{`+okResend+`,"root_url":"https://proxy.example.com/resend"}]`), "")
 	f(resend(`[{"name":"r","enabled":false}]`), "")
-	f(resend(`[{"name":"r","enabled":true,"timeout":"10s"}]`), "resend[0].api_key")
-	f(resend(`[{"name":" ","enabled":false}]`), "resend[0].name")
-	f(resend(`[{`+okResend+`,"root_url":"ftp://example.com"}]`), "resend[0].root_url")
-	f(resend(`[{`+okResend+`,"root_url":"not a url"}]`), "resend[0].root_url")
-	f(resend(`[{"name":"r","enabled":true,"api_key":"k\nx","timeout":"10s"}]`), "resend[0].api_key")
-	f(resend(`[{"name":"r","enabled":false,"max_conns":1001}]`), "resend[0].max_conns")
-	f(resend(`[{"name":"r","enabled":false,"max_msg_retries":-1}]`), "resend[0].max_msg_retries")
-	f(resend(`[{"name":"r","enabled":false,"max_msg_retries":11}]`), "resend[0].max_msg_retries")
-	f(resend(`[{"name":"r","enabled":false,"rate_limit":-1}]`), "resend[0].rate_limit")
-	f(resend(`[{"name":"r","enabled":false,"rate_limit":1001}]`), "resend[0].rate_limit")
+	f(resend(`[{"name":"r","enabled":true,"timeout":"10s"}]`), "rest_api[0].api_key")
+	f(resend(`[{"name":" ","enabled":false}]`), "rest_api[0].name")
+	f(resend(`[{`+okResend+`,"root_url":"ftp://example.com"}]`), "rest_api[0].root_url")
+	f(resend(`[{`+okResend+`,"root_url":"not a url"}]`), "rest_api[0].root_url")
+	f(resend(`[{"name":"r","enabled":true,"api_key":"k\nx","timeout":"10s"}]`), "rest_api[0].api_key")
+	f(resend(`[{"name":"r","enabled":false,"max_conns":1001}]`), "rest_api[0].max_conns")
+	f(resend(`[{"name":"r","enabled":false,"max_msg_retries":-1}]`), "rest_api[0].max_msg_retries")
+	f(resend(`[{"name":"r","enabled":false,"max_msg_retries":11}]`), "rest_api[0].max_msg_retries")
+	f(resend(`[{"name":"r","enabled":false,"rate_limit":-1}]`), "rest_api[0].rate_limit")
+	f(resend(`[{"name":"r","enabled":false,"rate_limit":1001}]`), "rest_api[0].rate_limit")
 	f(resend(`[{"name":"r","enabled":false,"rate_limit":0,"max_msg_retries":0}]`), "")
-	f(resend(`[{`+okResend+`,"timeout":"bad"}]`), "resend[0].timeout")
-	f(resend(`[{`+okResend+`,"timeout":"500ms"}]`), "resend[0].timeout")
-	f(resend(`[{`+okResend+`,"timeout":"2m"}]`), "resend[0].timeout")
-	f(resend(`[{`+okResend+`,"uuid":"bad"}]`), "resend[0].uuid")
-	f(resend(`[{`+okResend+`,"uuid":"acbd1234-1111-4111-8111-111111111111"},{`+okResend+`,"name":"r2","uuid":"ACBD1234-1111-4111-8111-111111111111"}]`), "resend[1].uuid")
+	f(resend(`[{`+okResend+`,"provider":"resend","batch_size":100}]`), "")
+	f(resend(`[{`+okResend+`,"provider":"nope"}]`), "rest_api[0].provider")
+	f(resend(`[{`+okResend+`,"provider":"oci"}]`), "rest_api[0].extra.region")
+	f(resend(`[{"name":"r","enabled":false,"provider":"oci"}]`), "")
+	// A complete OCI config still needs a parseable private key.
+	f(resend(`[{`+okResend+`,"provider":"oci","extra":{"region":"r","tenancy_ocid":"t","user_ocid":"u","fingerprint":"f","compartment_id":"c"}}]`), "rest_api[0].provider")
+	// Postal is self-hosted, the URL is required.
+	f(resend(`[{`+okResend+`,"provider":"postal"}]`), "rest_api[0].provider")
+	f(resend(`[{`+okResend+`,"provider":"postal","root_url":"https://postal.example.com"}]`), "")
+	f(resend(`[{`+okResend+`,"provider":"plunk"}]`), "")
+	f(resend(`[{`+okResend+`,"provider":"usesend"}]`), "")
+	f(resend(`[{`+okResend+`,"batch_size":-1}]`), "rest_api[0].batch_size")
+	f(resend(`[{`+okResend+`,"batch_size":1001}]`), "rest_api[0].batch_size")
+	f(resend(`[{`+okResend+`,"timeout":"bad"}]`), "rest_api[0].timeout")
+	f(resend(`[{`+okResend+`,"timeout":"500ms"}]`), "rest_api[0].timeout")
+	f(resend(`[{`+okResend+`,"timeout":"2m"}]`), "rest_api[0].timeout")
+	f(resend(`[{`+okResend+`,"uuid":"bad"}]`), "rest_api[0].uuid")
+	f(resend(`[{`+okResend+`,"uuid":"acbd1234-1111-4111-8111-111111111111"},{`+okResend+`,"name":"r2","uuid":"ACBD1234-1111-4111-8111-111111111111"}]`), "rest_api[1].uuid")
 	f(func(s *models.Settings) { v := s.BounceActions["hard"]; v.Count = 0; s.BounceActions["hard"] = v }, "bounce.actions.hard.count")
 	f(func(s *models.Settings) { delete(s.BounceActions, "soft") }, "bounce.actions.soft")
 	f(func(s *models.Settings) {
@@ -271,47 +284,50 @@ func TestSettingsPreparation(t *testing.T) {
 
 	// Resend: a masked or omitted API key keeps the stored one, matched by UUID.
 	const resendUUID = "bbbb1234-2222-4222-8222-222222222222"
-	setResend(t, &cur, `[{"uuid":"`+resendUUID+`","name":"myresend","enabled":true,"api_key":"re_stored"}]`)
+	setREST(t, &cur, `[{"uuid":"`+resendUUID+`","name":"myresend","enabled":true,"api_key":"re_stored"}]`)
 
 	s = f(func(s *models.Settings) {
-		setResend(t, s, `[{"uuid":"`+resendUUID+`","name":" My Resend! ","enabled":true,"api_key":""}]`)
+		setREST(t, s, `[{"uuid":"`+resendUUID+`","name":" My Resend! ","enabled":true,"api_key":""}]`)
 	}, false)
-	if s.Resend[0].APIKey != "re_stored" {
-		t.Fatalf("omitted resend api key was not preserved: %q", s.Resend[0].APIKey)
+	if s.RESTAPI[0].APIKey != "re_stored" {
+		t.Fatalf("omitted resend api key was not preserved: %q", s.RESTAPI[0].APIKey)
 	}
-	if s.Resend[0].Name != "myresend" {
-		t.Fatalf("resend name was not normalized: %q", s.Resend[0].Name)
+	if s.RESTAPI[0].Provider != "resend" {
+		t.Fatalf("provider should default to resend: %q", s.RESTAPI[0].Provider)
+	}
+	if s.RESTAPI[0].Name != "myresend" {
+		t.Fatalf("resend name was not normalized: %q", s.RESTAPI[0].Name)
 	}
 
 	// An explicitly entered key replaces the stored one.
 	s = f(func(s *models.Settings) {
-		setResend(t, s, `[{"uuid":"`+resendUUID+`","name":"myresend","enabled":true,"api_key":"re_new"}]`)
+		setREST(t, s, `[{"uuid":"`+resendUUID+`","name":"myresend","enabled":true,"api_key":"re_new"}]`)
 	}, false)
-	if s.Resend[0].APIKey != "re_new" {
-		t.Fatalf("new resend api key was not kept: %q", s.Resend[0].APIKey)
+	if s.RESTAPI[0].APIKey != "re_new" {
+		t.Fatalf("new resend api key was not kept: %q", s.RESTAPI[0].APIKey)
 	}
 
 	// A new sender (no UUID) gets one assigned, and doesn't inherit another sender's key.
 	s = f(func(s *models.Settings) {
-		setResend(t, s, `[{"name":"another","enabled":false,"api_key":""}]`)
+		setREST(t, s, `[{"name":"another","enabled":false,"api_key":""}]`)
 	}, false)
-	if s.Resend[0].UUID == "" || s.Resend[0].APIKey != "" {
-		t.Fatalf("new resend sender: uuid=%q key=%q", s.Resend[0].UUID, s.Resend[0].APIKey)
+	if s.RESTAPI[0].UUID == "" || s.RESTAPI[0].APIKey != "" {
+		t.Fatalf("new resend sender: uuid=%q key=%q", s.RESTAPI[0].UUID, s.RESTAPI[0].APIKey)
 	}
 
 	// Names must be unique across all messengers and non-empty.
 	f(func(s *models.Settings) {
-		setResend(t, s, `[{"name":"dup","enabled":false},{"name":" DUP ","enabled":false}]`)
+		setREST(t, s, `[{"name":"dup","enabled":false},{"name":" DUP ","enabled":false}]`)
 	}, true)
-	f(func(s *models.Settings) { setResend(t, s, `[{"name":"email","enabled":false}]`) }, true)
-	f(func(s *models.Settings) { setResend(t, s, `[{"name":"!!!","enabled":false}]`) }, true)
+	f(func(s *models.Settings) { setREST(t, s, `[{"name":"email","enabled":false}]`) }, true)
+	f(func(s *models.Settings) { setREST(t, s, `[{"name":"!!!","enabled":false}]`) }, true)
 	f(func(s *models.Settings) {
 		json.Unmarshal([]byte(`[{"name":"shared","enabled":false,"root_url":"https://x.example.com"}]`), &s.Messengers)
-		setResend(t, s, `[{"name":"shared","enabled":false}]`)
+		setREST(t, s, `[{"name":"shared","enabled":false}]`)
 	}, true)
 	f(func(s *models.Settings) {
 		s.SMTP[0].Name = "x"
-		setResend(t, s, `[{"name":"email-x","enabled":false}]`)
+		setREST(t, s, `[{"name":"email-x","enabled":false}]`)
 	}, true)
 }
 
@@ -340,15 +356,15 @@ func TestSettingsSingleKey(t *testing.T) {
 	f("app.message_rate", `10001`, true)
 	f("upload.provider", `"s3"`, true)
 	f("smtp", `null`, true)
-	f("resend", `[{"name":"r","enabled":true,"api_key":"re_x","timeout":"10s"}]`, false)
-	f("resend", `[{"name":"r","enabled":true,"timeout":"10s"}]`, true)
+	f("rest_api", `[{"name":"r","enabled":true,"api_key":"re_x","timeout":"10s"}]`, false)
+	f("rest_api", `[{"name":"r","enabled":true,"timeout":"10s"}]`, true)
 	s := f("app.site_name", `"Updated"`, false)
 	if s.AppSiteName != "Updated" || s.AppMessageRate != cur.AppMessageRate {
 		t.Fatal("single-key overlay changed unrelated settings")
 	}
-	s = f("resend", `null`, false)
-	if s.Resend == nil || len(s.Resend) != 0 {
-		t.Fatal("null resend was not converted to an empty array")
+	s = f("rest_api", `null`, false)
+	if s.RESTAPI == nil || len(s.RESTAPI) != 0 {
+		t.Fatal("null rest_api was not converted to an empty array")
 	}
 	s = f("app.notify_emails", `null`, false)
 	if s.AppNotifyEmails == nil || len(s.AppNotifyEmails) != 0 {
@@ -389,9 +405,9 @@ func TestSettingsIntegrations(t *testing.T) {
 	f("messengers", `[{"name":"sms", "timeout":"bad"}]`, "messengers[0].timeout")
 	f("messengers", `[{"name":"sms", "max_conns":-1}]`, "messengers[0].max_conns")
 	f("messengers", `[{"name":"sms", "max_msg_retries":-1}]`, "messengers[0].max_msg_retries")
-	f("resend", `[{"name":"r","enabled":true,"api_key":"re_x","timeout":"10s","max_conns":10,"max_msg_retries":3,"rate_limit":2}]`, "")
-	f("resend", `[{"name":"r","enabled":true,"timeout":"10s"}]`, "resend[0].api_key")
-	f("resend", `[{"name":"r","enabled":false,"rate_limit":-1}]`, "resend[0].rate_limit")
+	f("rest_api", `[{"name":"r","enabled":true,"api_key":"re_x","timeout":"10s","max_conns":10,"max_msg_retries":3,"rate_limit":2}]`, "")
+	f("rest_api", `[{"name":"r","enabled":true,"timeout":"10s"}]`, "rest_api[0].api_key")
+	f("rest_api", `[{"name":"r","enabled":false,"rate_limit":-1}]`, "rest_api[0].rate_limit")
 	f("security.oidc", `{"enabled":true,"provider_url":"https://example.com","redirect_url":"https://listmonk.example.com/auth/oidc","client_id":"client","client_secret":"secret"}`, "")
 	f("security.oidc", `{"enabled":false,"provider_url":"not-a-url"}`, "security.oidc.provider_url")
 	f("security.oidc", `{"roles":[{"claim":" ","match":"staff"}]}`, "security.oidc.roles[0].claim")

@@ -30,6 +30,8 @@ func (c *Core) GetSettings() (models.Settings, error) {
 			c.i18n.Ts("settings.errorEncoding", "error", err.Error()))
 	}
 
+	out.MigrateLegacyResend()
+
 	return out, nil
 }
 
@@ -45,6 +47,10 @@ func (c *Core) UpdateSettings(s models.Settings) error {
 	s.UploadExtensions = utils.NilToSlice(s.UploadExtensions)
 	s.SMTP = utils.NilToSlice(s.SMTP)
 	s.Messengers = utils.NilToSlice(s.Messengers)
+	// Senders from the legacy key are converted, and the legacy key emptied so
+	// that deleted senders don't come back.
+	s.MigrateLegacyResend()
+	s.RESTAPI = utils.NilToSlice(s.RESTAPI)
 	s.Resend = utils.NilToSlice(s.Resend)
 	s.BounceBoxes = utils.NilToSlice(s.BounceBoxes)
 
@@ -76,6 +82,7 @@ func (c *Core) UpdateSettingsByKey(key string, value json.RawMessage) error {
 		"upload.extensions",
 		"smtp",
 		"messengers",
+		"rest_api",
 		"resend",
 		"bounce.mailboxes":
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {

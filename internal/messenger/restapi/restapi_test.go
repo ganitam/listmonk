@@ -1,6 +1,7 @@
-package resend
+package restapi
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -23,6 +24,7 @@ type capture struct {
 	mu     sync.Mutex
 	reqs   []*http.Request
 	bodies []map[string]any
+	raw    [][]byte
 }
 
 func (c *capture) add(r *http.Request, body []byte) {
@@ -31,6 +33,7 @@ func (c *capture) add(r *http.Request, body []byte) {
 	c.mu.Lock()
 	c.reqs = append(c.reqs, r)
 	c.bodies = append(c.bodies, m)
+	c.raw = append(c.raw, body)
 	c.mu.Unlock()
 }
 
@@ -40,13 +43,14 @@ func (c *capture) count() int {
 	return len(c.reqs)
 }
 
-func newMessenger(t *testing.T, o Options, h http.HandlerFunc) (*Resend, *capture, *[]time.Duration) {
+func newMessenger(t *testing.T, o Options, h http.HandlerFunc) (*Messenger, *capture, *[]time.Duration) {
 	t.Helper()
 
 	cap := &capture{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		cap.add(r, b)
+		r.Body = io.NopCloser(bytes.NewReader(b))
 		if h != nil {
 			h(w, r)
 			return
@@ -113,7 +117,7 @@ func TestNewValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.o.RootURL != DefaultRootURL {
+	if r.o.RootURL != resendRootURL {
 		t.Errorf("default root url = %q", r.o.RootURL)
 	}
 	if r.Name() != "r" {
@@ -562,7 +566,7 @@ func decodeOptions(t *testing.T, settingsJSON string) []Options {
 	}
 
 	var out []Options
-	for _, item := range ko.Slices("resend") {
+	for _, item := range ko.Slices("rest_api") {
 		var o Options
 		if err := item.UnmarshalWithConf("", &o, koanf.UnmarshalConf{Tag: "json"}); err != nil {
 			t.Fatalf("unmarshal: %v", err)
@@ -573,7 +577,7 @@ func decodeOptions(t *testing.T, settingsJSON string) []Options {
 }
 
 func TestOptionsFromSettingsJSON(t *testing.T) {
-	opts := decodeOptions(t, `{"resend":[{
+	opts := decodeOptions(t, `{"rest_api":[{
 		"uuid":"abc","enabled":true,"name":"r1","api_key":"re_k",
 		"root_url":"https://proxy.example.com/","max_conns":5,"timeout":"7s",
 		"max_msg_retries":4,"rate_limit":3}]}`)
@@ -599,15 +603,242 @@ func TestOptionsFromSettingsJSON(t *testing.T) {
 
 // Settings saved before max_msg_retries / rate_limit existed must still load.
 func TestOptionsFromOlderSettingsUseDefaults(t *testing.T) {
-	opts := decodeOptions(t, `{"resend":[{"enabled":true,"name":"old","api_key":"re_k"}]}`)
+	opts := decodeOptions(t, `{"rest_api":[{"enabled":true,"name":"old","api_key":"re_k"}]}`)
 	r, err := New(opts[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.o.RootURL != DefaultRootURL || r.o.Timeout != 10*time.Second || r.o.MaxConns != 10 {
+	if r.o.RootURL != resendRootURL || r.o.Timeout != 10*time.Second || r.o.MaxConns != 10 {
 		t.Errorf("defaults: %+v", r.o)
 	}
 	if r.o.MaxMsgRetries != 0 || r.o.RateLimit != 0 || r.lim != nil {
 		t.Errorf("retries and limiter should be off by default: %+v", r.o)
+	}
+}
+
+func TestUnknownProvider(t *testing.T) {
+	if _, err := New(Options{Name: "x", APIKey: "k", Provider: "nope"}); err == nil {
+		t.Fatal("expected error for unknown provider")
+	}
+	if got := strings.Join(Providers(), ","); got != "freeresend,freesend,oci,plunk,postal,reloop,resend,usesend" {
+		t.Errorf("providers = %v", got)
+	}
+}
+
+func TestTagsFromListmonkHeaders(t *testing.T) {
+	r, cap, _ := newMessenger(t, Options{}, nil)
+
+	m := baseMsg()
+	m.Headers = textproto.MIMEHeader{}
+	m.Headers.Set("X-Listmonk-Campaign", "11111111-2222-3333-4444-555555555555")
+	m.Headers.Set("X-Listmonk-Subscriber", "bad value!")
+	if err := r.Push(m); err != nil {
+		t.Fatal(err)
+	}
+
+	tags, _ := cap.bodies[0]["tags"].([]any)
+	if len(tags) != 1 {
+		t.Fatalf("tags = %v (invalid values must be dropped)", tags)
+	}
+	tg := tags[0].(map[string]any)
+	if tg["name"] != TagCampaign || tg["value"] != "11111111-2222-3333-4444-555555555555" {
+		t.Errorf("tag = %v", tg)
+	}
+}
+
+// batchServer answers /emails/batch with an id per email and records calls.
+func batchHandler(status func(n int) int) http.HandlerFunc {
+	var n atomic.Int32
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := int(n.Add(1))
+		if st := status(c); st != 0 && r.URL.Path == "/emails/batch" {
+			w.WriteHeader(st)
+			_, _ = w.Write([]byte(`{"message":"bad batch"}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}
+}
+
+func pushN(r *Messenger, n int, mod func(i int, m *models.Message)) []error {
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			m := baseMsg()
+			m.To = []string{"s" + strings.Repeat("x", i) + "@example.org"}
+			if mod != nil {
+				mod(i, &m)
+			}
+			errs[i] = r.Push(m)
+		}(i)
+	}
+	wg.Wait()
+	return errs
+}
+
+func TestBatchingSendsOneRequest(t *testing.T) {
+	r, cap, _ := newMessenger(t, Options{BatchSize: 5}, batchHandler(func(int) int { return 0 }))
+
+	for i, err := range pushN(r, 5, nil) {
+		if err != nil {
+			t.Fatalf("push %d: %v", i, err)
+		}
+	}
+	if cap.count() != 1 {
+		t.Fatalf("requests = %d, want 1", cap.count())
+	}
+	if cap.reqs[0].URL.Path != "/emails/batch" {
+		t.Errorf("path = %s", cap.reqs[0].URL.Path)
+	}
+	if cap.raw[0][0] != '[' {
+		t.Errorf("batch body must be a JSON array: %s", cap.raw[0])
+	}
+	var arr []map[string]any
+	if err := json.Unmarshal(cap.raw[0], &arr); err != nil || len(arr) != 5 {
+		t.Errorf("decoded %d emails, err=%v", len(arr), err)
+	}
+}
+
+func TestBatchLingerFlushesPartialBatch(t *testing.T) {
+	r, cap, _ := newMessenger(t, Options{BatchSize: 50}, batchHandler(func(int) int { return 0 }))
+	r.batch.linger = 20 * time.Millisecond
+
+	for i, err := range pushN(r, 3, nil) {
+		if err != nil {
+			t.Fatalf("push %d: %v", i, err)
+		}
+	}
+	if cap.count() != 1 || cap.reqs[0].URL.Path != "/emails/batch" {
+		t.Errorf("requests = %d", cap.count())
+	}
+}
+
+func TestSingleMessageInPartialBatchUsesPlainEndpoint(t *testing.T) {
+	r, cap, _ := newMessenger(t, Options{BatchSize: 50}, nil)
+	r.batch.linger = 10 * time.Millisecond
+
+	if err := r.Push(baseMsg()); err != nil {
+		t.Fatal(err)
+	}
+	if cap.count() != 1 || cap.reqs[0].URL.Path != "/emails" {
+		t.Errorf("a lone message should use /emails, got %d reqs", cap.count())
+	}
+}
+
+func TestAttachmentsBypassBatching(t *testing.T) {
+	r, cap, _ := newMessenger(t, Options{BatchSize: 3}, nil)
+
+	m := baseMsg()
+	m.Attachments = []models.Attachment{{Name: "a.txt", Content: []byte("x")}}
+	if err := r.Push(m); err != nil {
+		t.Fatal(err)
+	}
+	if cap.count() != 1 || cap.reqs[0].URL.Path != "/emails" {
+		t.Errorf("attachment message must go to /emails immediately: %d", cap.count())
+	}
+}
+
+// An invalid batch isn't delivered at all. Messages are re-sent one by one
+// and only the bad message reports an error.
+func TestBatchFallbackIsolatesBadMessage(t *testing.T) {
+	r, cap, _ := newMessenger(t, Options{BatchSize: 3}, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/emails/batch" {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"message":"invalid to"}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+
+	errs := pushN(r, 3, nil)
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("push %d: %v", i, err)
+		}
+	}
+	// 1 batch request + 3 individual ones.
+	if cap.count() != 4 {
+		t.Errorf("requests = %d, want 4", cap.count())
+	}
+}
+
+func TestBatchFallbackReportsPerMessageErrors(t *testing.T) {
+	r, _, _ := newMessenger(t, Options{BatchSize: 3}, func(w http.ResponseWriter, req *http.Request) {
+		b, _ := io.ReadAll(req.Body)
+		if req.URL.Path == "/emails/batch" || strings.Contains(string(b), `"Bad"`) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"message":"rejected"}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+
+	errs := pushN(r, 3, func(i int, m *models.Message) {
+		if i == 1 {
+			m.Subject = "Bad"
+		}
+	})
+	bad := 0
+	for _, err := range errs {
+		if err != nil {
+			bad++
+			if !strings.Contains(err.Error(), "rejected") {
+				t.Errorf("error = %v", err)
+			}
+		}
+	}
+	if bad != 1 || errs[1] == nil {
+		t.Errorf("errors = %v, want only message 1 to fail", errs)
+	}
+}
+
+func TestBatchTransientFailureRetriedNotFannedOut(t *testing.T) {
+	r, cap, _ := newMessenger(t, Options{BatchSize: 3, MaxMsgRetries: 1}, func(w http.ResponseWriter, req *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+
+	for i, err := range pushN(r, 3, nil) {
+		if err == nil {
+			t.Errorf("push %d: expected error", i)
+		}
+	}
+	// 1 attempt + 1 retry of the batch; no individual fallbacks.
+	if cap.count() != 2 {
+		t.Errorf("requests = %d, want 2", cap.count())
+	}
+}
+
+func TestBatchSizeCappedAtProviderMax(t *testing.T) {
+	r, _, _ := newMessenger(t, Options{BatchSize: 5000}, nil)
+	if r.batch.size != 100 {
+		t.Errorf("size = %d, want 100", r.batch.size)
+	}
+}
+
+func TestFlushAndCloseSendPending(t *testing.T) {
+	r, cap, _ := newMessenger(t, Options{BatchSize: 50}, batchHandler(func(int) int { return 0 }))
+	r.batch.linger = time.Hour
+
+	done := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() { done <- r.Push(baseMsg()) }()
+	}
+	for r.batch.pendingLen() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := <-done; err != nil {
+			t.Errorf("push: %v", err)
+		}
+	}
+	if cap.count() != 1 {
+		t.Errorf("requests = %d, want 1", cap.count())
 	}
 }

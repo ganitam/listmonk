@@ -1,0 +1,129 @@
+{{ define "settings-rest-api" -}}
+<div class="mb-6 settings-items rest-api" data-keywords="rest api resend email transactional api http sender provider mail" x-show="form.rest_api.length > 0">
+	<template x-for="(item, n) in form.rest_api" :key="n">
+		<details class="repeat-block" :open="item.open" @toggle="setOpen('rest_api', n, $event.target.open)">
+			<summary>
+				<div class="row">
+					<div class="col-5">
+						<div class="hstack">
+							<span class="text-light" x-text="`#${n + 1}`"></span>
+							<span class="text-light" x-show="item.name" x-text="item.name"></span>
+						</div>
+					</div>
+					<div class="col-7 col-end">
+						<div class="hstack gap-6 justify-end">
+							<label data-field @click.stop>
+								<input type="checkbox" role="switch" x-model="item.enabled" />
+								{{ .L.T "globals.terms.enabled" }}
+							</label>
+							<button type="button" class="outline small" data-variant="danger" @click.stop.prevent="removeRESTAPI(n)">
+								{{ Icon "trash-2" }} {{ .L.T "globals.buttons.delete" }}
+							</button>
+						</div>
+					</div>
+				</div>
+			</summary>
+
+			<div class="accordion-body">
+				<div :aria-disabled="!item.enabled">
+					<fieldset class="card">
+						<legend>{{ .L.T "globals.terms.messenger" }}</legend>
+
+						<label data-field>
+							{{ .L.T "settings.restapi.provider" }}
+							<select x-model="item.provider">
+								<template x-for="(p, id) in restProviders" :key="id">
+									<option :value="id" x-text="p.label" :selected="item.provider === id"></option>
+								</template>
+							</select>
+							<small data-hint>{{ .L.T "settings.restapi.providerHelp" }}</small>
+						</label>
+
+						<label data-field>
+							{{ .L.T "globals.fields.name" }}
+							<input maxlength="200" placeholder="my-sender" x-model="item.name" />
+							<small data-hint>{{ .L.T "settings.restapi.nameHelp" }}</small>
+						</label>
+
+						<label data-field>
+							{{ .L.T "globals.terms.url" }}
+							<input type="url" pattern="https?://.*" maxlength="200" :placeholder="rootURLPlaceholder(item.provider)" x-model="item.root_url" />
+							<small data-hint>{{ .L.T "settings.restapi.urlHelp" }}</small>
+						</label>
+
+						<template x-for="f in (restProviders[item.provider]?.extra || [])" :key="f.key">
+							<label data-field>
+								<span x-text="f.label"></span>
+								<input maxlength="300" :placeholder="f.placeholder" x-model="item.extra[f.key]" />
+							</label>
+						</template>
+
+						<label data-field>
+							<span x-text="restProviders[item.provider]?.keyLabel || '{{ .L.T "settings.restapi.apiKey" }}'"></span>
+							<template x-if="restProviders[item.provider]?.multiline">
+								<textarea rows="6" maxlength="5000" placeholder="-----BEGIN PRIVATE KEY-----" x-model="item.api_key"></textarea>
+							</template>
+							<template x-if="!restProviders[item.provider]?.multiline">
+								<input type="password" maxlength="200" placeholder="API key" x-model="item.api_key" />
+							</template>
+							<small data-hint>{{ .L.T "settings.restapi.apiKeyHelp" }} {{ .L.T "globals.messages.passwordChange" }}</small>
+						</label>
+					</fieldset>
+					<fieldset class="card">
+						<legend>{{ .L.T "globals.terms.connection" }}</legend>
+						<div class="row">
+							<div class="col-6">
+								<label data-field>
+									{{ .L.T "settings.restapi.rateLimit" }}
+									<input type="number" min="0" max="1000" placeholder="2" x-model.number="item.rate_limit" />
+									<small data-hint>{{ .L.T "settings.restapi.rateLimitHelp" }}</small>
+								</label>
+							</div>
+							<div class="col-6">
+								<label data-field>
+									{{ .L.T "globals.fields.retries" }}
+									<input type="number" min="0" max="10" placeholder="3" x-model.number="item.max_msg_retries" />
+									<small data-hint>{{ .L.T "settings.mailserver.retriesHelp" }}</small>
+								</label>
+							</div>
+						</div>
+						<div class="row">
+							<div class="col-6" x-show="restProviders[item.provider]?.batch">
+								<label data-field>
+									{{ .L.T "settings.restapi.batchSize" }}
+									<input type="number" min="0" max="1000" placeholder="0" x-model.number="item.batch_size" />
+									<small data-hint>{{ .L.T "settings.restapi.batchSizeHelp" }}</small>
+								</label>
+							</div>
+							<div class="col-6">
+								<label data-field>
+									{{ .L.T "globals.fields.maxConns" }}
+									<input type="number" min="1" max="1000" placeholder="10" x-model.number="item.max_conns" />
+									<small data-hint>{{ .L.T "settings.mailserver.maxConnsHelp" }}</small>
+								</label>
+							</div>
+						</div>
+						<div class="row">
+							<div class="col-6">
+								<label data-field>
+									{{ .L.T "settings.restapi.timeout" }}
+									<input maxlength="10" placeholder="10s" x-model="item.timeout" />
+									<small data-hint>{{ .L.T "settings.restapi.timeoutHelp" }}</small>
+								</label>
+							</div>
+						</div>
+					</fieldset>
+				</div>
+			</div>
+		</details>
+	</template>
+</div>
+
+<div class="hstack gap-4 wrap">
+	<template x-for="(p, id) in restProviders" :key="id">
+		<button type="button" data-variant="primary" class="btn-new" @click="addRESTAPI(id)">
+			{{ Icon "plus" }} <span x-text="p.label"></span>
+		</button>
+	</template>
+</div>
+{{- end }}

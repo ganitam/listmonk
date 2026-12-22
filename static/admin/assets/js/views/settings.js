@@ -21,6 +21,34 @@ const smtpTemplates = {
   lettermint: { host: 'smtp.lettermint.co', port: 465, auth_protocol: 'login', tls_type: 'TLS' },
 };
 
+// REST API send providers: label, default API URL, whether they have a batch
+// endpoint, a default rate limit, how the API key is labelled, and extra
+// provider specific fields (stored in item.extra).
+const restProviders = {
+  resend: { label: 'Resend', url: 'https://api.resend.com', batch: true, rate: 2, extra: [] },
+  usesend: { label: 'useSend', url: 'https://app.usesend.com/api', batch: true, rate: 0, extra: [] },
+  plunk: { label: 'Plunk', url: 'https://next-api.useplunk.com', batch: false, rate: 0, extra: [] },
+  postal: { label: 'Postal (self-hosted)', url: 'https://postal.example.com (required)', batch: false, rate: 0, extra: [] },
+  reloop: { label: 'Reloop', url: 'https://reloop.sh', batch: false, rate: 0, extra: [] },
+  freesend: { label: 'Freesend (self-hosted)', url: 'https://freesend.example.com (required)', batch: false, rate: 0, extra: [] },
+  freeresend: { label: 'FreeResend (self-hosted)', url: 'https://freeresend.example.com (required)', batch: false, rate: 0, extra: [] },
+  oci: {
+    label: 'Oracle Cloud (OCI) Email Delivery',
+    url: 'https://cell0.submit.email.<region>.oci.oraclecloud.com',
+    batch: false,
+    rate: 0,
+    keyLabel: 'API signing private key (PEM, no passphrase)',
+    multiline: true,
+    extra: [
+      { key: 'region', label: 'Region', placeholder: 'eu-frankfurt-1' },
+      { key: 'tenancy_ocid', label: 'Tenancy OCID', placeholder: 'ocid1.tenancy.oc1..' },
+      { key: 'user_ocid', label: 'User OCID', placeholder: 'ocid1.user.oc1..' },
+      { key: 'fingerprint', label: 'API key fingerprint', placeholder: 'aa:bb:cc:...' },
+      { key: 'compartment_id', label: 'Compartment OCID', placeholder: 'ocid1.compartment.oc1..' },
+    ],
+  },
+};
+
 const OIDC_PROVIDERS = {
   google: 'https://accounts.google.com',
   microsoft: 'https://login.microsoftonline.com/{TENANT_HERE}/v2.0',
@@ -67,9 +95,10 @@ function component(settings, userRoles, listRoles) {
     // Messengers render as collapsible accordions too.
     (d.messengers || []).forEach((m, i) => { m.open = !!openState.messengers?.[i]; });
 
-    // Resend senders, also accordions.
-    d.resend ||= [];
-    d.resend.forEach((r, i) => { r.open = !!openState.resend?.[i]; });
+    // REST API senders, also accordions.
+    d.rest_api ||= [];
+    d.rest_api.forEach((r, i) => { r.open = !!openState.rest_api?.[i]; r.provider ||= 'resend'; r.extra ||= {}; });
+    delete d.resend; // Legacy key. The backend converts it to rest_api.
 
     // One sender per line.
     d['app.from_email'] = (d['app.from_email'] || []).join('\n');
@@ -357,23 +386,30 @@ function component(settings, userRoles, listRoles) {
     },
 
     // ===============
-    // Resend.
-    addResend() {
-      this.form.resend.push({
-        enabled: true, name: '', root_url: '', api_key: '',
-        max_conns: 10, timeout: '10s', max_msg_retries: 3, rate_limit: 2, open: true,
+    // REST API senders.
+    rootURLPlaceholder(provider) {
+      return restProviders[provider]?.url || '';
+    },
+
+    restProviders,
+
+    addRESTAPI(provider = 'resend') {
+      this.form.rest_api.push({
+        enabled: true, provider, name: '', root_url: '', api_key: '', extra: {},
+        max_conns: 10, timeout: '10s', max_msg_retries: 3, rate_limit: restProviders[provider]?.rate ?? 2,
+        batch_size: 0, open: true,
       });
       this.$nextTick(() => {
-        const items = document.querySelectorAll('.resend input[placeholder="myresend"]');
+        const items = document.querySelectorAll('.rest-api input[placeholder="my-sender"]');
         items[items.length - 1]?.focus();
       });
     },
 
-    async removeResend(n) {
+    async removeRESTAPI(n) {
       if (!(await u.confirm())) {
         return;
       }
-      this.form.resend.splice(n, 1);
+      this.form.rest_api.splice(n, 1);
     },
 
     // ===============
@@ -434,6 +470,7 @@ function component(settings, userRoles, listRoles) {
         [form['bounce.postmark'], 'password', 'postmark'],
         [form['bounce.forwardemail'], 'key', 'forwardemail'],
         [form['bounce.lettermint'], 'key', 'lettermint'],
+        [form['bounce.resend'], 'key', 'resend'],
       ];
       nested.forEach(([obj, key, name]) => {
         if (isDummy(obj[key])) {
@@ -451,11 +488,11 @@ function component(settings, userRoles, listRoles) {
         }
       }
 
-      for (let i = 0; i < form.resend.length; i += 1) {
-        if (isDummy(form.resend[i].api_key)) {
-          form.resend[i].api_key = '';
-        } else if (hasDummy(form.resend[i].api_key)) {
-          dummy = `resend #${i + 1}`;
+      for (let i = 0; i < form.rest_api.length; i += 1) {
+        if (isDummy(form.rest_api[i].api_key)) {
+          form.rest_api[i].api_key = '';
+        } else if (hasDummy(form.rest_api[i].api_key)) {
+          dummy = `rest api #${i + 1}`;
         }
       }
 

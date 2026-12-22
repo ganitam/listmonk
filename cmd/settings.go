@@ -79,8 +79,8 @@ func maskSettings(s *models.Settings) {
 	for i := range s.Messengers {
 		s.Messengers[i].Password = strings.Repeat(pwdMask, utf8.RuneCountInString(s.Messengers[i].Password))
 	}
-	for i := range s.Resend {
-		s.Resend[i].APIKey = strings.Repeat(pwdMask, utf8.RuneCountInString(s.Resend[i].APIKey))
+	for i := range s.RESTAPI {
+		s.RESTAPI[i].APIKey = strings.Repeat(pwdMask, utf8.RuneCountInString(s.RESTAPI[i].APIKey))
 	}
 
 	s.UploadS3.AwsSecretAccessKey = strings.Repeat(pwdMask, utf8.RuneCountInString(s.UploadS3.AwsSecretAccessKey))
@@ -89,6 +89,7 @@ func maskSettings(s *models.Settings) {
 	s.BouncePostmark.Password = strings.Repeat(pwdMask, utf8.RuneCountInString(s.BouncePostmark.Password))
 	s.BounceForwardEmail.Key = strings.Repeat(pwdMask, utf8.RuneCountInString(s.BounceForwardEmail.Key))
 	s.BounceLettermint.Key = strings.Repeat(pwdMask, utf8.RuneCountInString(s.BounceLettermint.Key))
+	s.BounceResend.Key = strings.Repeat(pwdMask, utf8.RuneCountInString(s.BounceResend.Key))
 	s.SecurityCaptcha.HCaptcha.Secret = strings.Repeat(pwdMask, utf8.RuneCountInString(s.SecurityCaptcha.HCaptcha.Secret))
 	s.OIDC.ClientSecret = strings.Repeat(pwdMask, utf8.RuneCountInString(s.OIDC.ClientSecret))
 }
@@ -320,18 +321,22 @@ func (a *App) prepareSettings(set *models.Settings, cur models.Settings) error {
 		names[name] = true
 	}
 
-	for i, r := range set.Resend {
+	for i, r := range set.RESTAPI {
 		// UUID to keep track of API key changes, similar to messengers.
 		if r.UUID == "" {
-			set.Resend[i].UUID = uuid.Must(uuid.NewV4()).String()
+			set.RESTAPI[i].UUID = uuid.Must(uuid.NewV4()).String()
 		}
 
 		if r.APIKey == "" {
-			for _, c := range cur.Resend {
+			for _, c := range cur.RESTAPI {
 				if r.UUID == c.UUID {
-					set.Resend[i].APIKey = c.APIKey
+					set.RESTAPI[i].APIKey = c.APIKey
 				}
 			}
+		}
+
+		if r.Provider == "" {
+			set.RESTAPI[i].Provider = "resend"
 		}
 
 		name := reAlphaNum.ReplaceAllString(strings.ToLower(r.Name), "")
@@ -343,7 +348,7 @@ func (a *App) prepareSettings(set *models.Settings, cur models.Settings) error {
 			return echo.NewHTTPError(http.StatusBadRequest, a.i18n.T("settings.invalidMessengerName"))
 		}
 
-		set.Resend[i].Name = name
+		set.RESTAPI[i].Name = name
 		names[name] = true
 	}
 
@@ -365,6 +370,9 @@ func (a *App) prepareSettings(set *models.Settings, cur models.Settings) error {
 	}
 	if set.BounceLettermint.Key == "" {
 		set.BounceLettermint.Key = cur.BounceLettermint.Key
+	}
+	if set.BounceResend.Key == "" {
+		set.BounceResend.Key = cur.BounceResend.Key
 	}
 	if set.SecurityCaptcha.HCaptcha.Secret == "" {
 		set.SecurityCaptcha.HCaptcha.Secret = cur.SecurityCaptcha.HCaptcha.Secret
