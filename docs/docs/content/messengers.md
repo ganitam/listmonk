@@ -64,6 +64,17 @@ Uses the [HTTPS submission API](https://docs.oracle.com/en-us/iaas/Content/Email
 - OCI has no batch endpoint, so *Batch size* doesn't apply. Check your account's sending rate limit and set *Rate limit* accordingly (0 = unlimited).
 - Attachments and inline images are sent as a MIME message. OCI sets the bounce address and handles bounces and complaints itself (suppression list), so there is no listmonk bounce webhook for OCI.
 
+### Amazon SES (REST API)
+
+**Not tested against AWS.** Built from AWS's documentation; the request signing is verified against AWS's published Signature Version 4 example, and the rest by unit tests. Send a small test before relying on it. (SMTP to SES works as before under *Settings -> SMTP* and is not affected.)
+
+- Sends through the SES v2 `SendEmail` API (`POST https://email.<region>.amazonaws.com/v2/email/outbound-emails`), signed with AWS Signature Version 4.
+- Settings: *Region* (for example `eu-west-1`), *Access key ID* and, in the API key field, the *Secret access key*. *Session token* is only for temporary credentials. The IAM user needs `ses:SendEmail` (and `ses:SendRawEmail` for older policies). Use a restricted IAM user, never root keys.
+- The From address or its domain must be verified in SES in that region, and an account still in the SES sandbox can only send to verified addresses.
+- Every message is sent as raw MIME, so attachments, cc/bcc and custom headers work. No batching (SES has no batch endpoint for this API).
+- SES has no idempotency key: if a response is lost and listmonk retries, a message can, rarely, be delivered twice.
+- No bounce webhook here. SES reports bounces through SNS; the existing SES webhook under *Settings -> Bounces* handles that.
+
 ### Resend
 
 - The domain of every From address must be [verified in Resend](https://resend.com/docs/dashboard/domains/introduction).
@@ -86,10 +97,16 @@ Differences from normal sending:
 - One message for everyone. The first name, last name and the unsubscribe link are filled in by Resend (`{{ .Subscriber.FirstName }}` and `{{ UnsubscribeURL }}` work; other subscriber attributes do not).
 - No attachments or inline images. `{{ ManageURL }}`, `{{ MessageURL }}` and `{{ OptinURL }}` links don't work.
 - Link and open tracking is anonymous, as with *individual tracking* turned off.
-- A recipient who unsubscribes with Resend's link is unsubscribed in Resend only, and is not synced back to listmonk. Resend keeps skipping them in later broadcasts, but listmonk still lists them as subscribed.
+- A recipient who unsubscribes with Resend's link is unsubscribed in Resend only. Turn on the daily unsubscribe sync (below) to bring that back into listmonk.
 - Subscribers added or blocklisted after the audience was built are not reflected.
 - Bounces are recorded by e-mail address, as broadcast e-mails carry no listmonk tags.
 - Check your Resend plan's contact and broadcast limits.
+
+#### Daily sync of Resend unsubscribes
+
+On a Resend sender, set *Daily sync of Resend unsubscribes* to *On* (*Settings -> REST API Send*, then restart when asked). Three minutes after start and then every 24 hours, listmonk reads Resend's contacts (read only, `GET /contacts`, 100 per page) and, for every contact that is unsubscribed there, unsubscribes the listmonk subscriber with the same e-mail address from all their lists. Blocklisted subscribers and e-mails listmonk doesn't know are skipped, and running it again changes nothing. The log shows `resend unsubscribe sync (<name>): unsubscribed N subscriber(s)`.
+
+It is one way (Resend to listmonk). Unsubscribing in listmonk is not pushed to Resend, which is fine because a broadcast only goes to the campaign's own audience. The Resend API key needs full access to read contacts, and the sync covers every contact in the Resend account, not only those from listmonk.
 
 ### Not supported: Notifuse
 

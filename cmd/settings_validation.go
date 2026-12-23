@@ -341,6 +341,8 @@ func validateSettings(s models.Settings) error {
 				check(false, p+"provider", e.Error())
 			}
 		}
+		check(v.Extra[restapi.ExtraSyncUnsubscribes] == "" || ((v.Provider == "" || v.Provider == restapi.ProviderResend) && v.Extra[restapi.ExtraSyncUnsubscribes] == "true"),
+			p+"extra."+restapi.ExtraSyncUnsubscribes, "must be empty or true, and only applies to Resend")
 		check(v.BatchSize >= 0 && v.BatchSize <= 1000, p+"batch_size", "must be between 0 and 1000 (0 disables batching)")
 		if v.Enabled || v.Timeout != "" {
 			duration(v.Timeout, p+"timeout", time.Second, time.Minute)
