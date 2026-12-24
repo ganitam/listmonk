@@ -144,7 +144,7 @@ func (c *Core) QuerySubscribers(searchStr, queryExp string, listIDs []int, subSt
 	stmt = strings.ReplaceAll(stmt, "%order%", orderBy+" "+order)
 
 	// Validate the tables used in the query.
-	if err := validateQueryTables(context.Background(), c.db, stmt, allowedSubQueryTables, pq.Array(listIDs), subStatus, searchStr, offset, limit, subscriberStatus); err != nil {
+	if err := validateQueryTables(context.Background(), c.db, stmt, allowedSubQueryTables, pq.Array(listIDs), subStatus, searchStr, subscriberStatus, offset, limit); err != nil {
 		c.log.Printf("error validating query tables: %v", err)
 		return nil, 0, echo.NewHTTPError(http.StatusBadRequest,
 			c.i18n.Ts("subscribers.errorPreparingQuery", "error", err.Error()))
@@ -171,7 +171,7 @@ func (c *Core) QuerySubscribers(searchStr, queryExp string, listIDs []int, subSt
 	defer tx.Rollback()
 
 	var out models.Subscribers
-	if err := tx.Select(&out, stmt, pq.Array(listIDs), subStatus, searchStr, offset, limit, subscriberStatus); err != nil {
+	if err := tx.Select(&out, stmt, pq.Array(listIDs), subStatus, searchStr, subscriberStatus, offset, limit); err != nil {
 		return nil, 0, echo.NewHTTPError(http.StatusInternalServerError,
 			c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.subscribers}", "error", pqErrMsg(err)))
 	}
@@ -297,18 +297,30 @@ func (c *Core) ExportSubscribers(ctx context.Context, searchStr, query string, s
 	cond, subStatus = models.ApplyOrphanFilter(cond, subStatus)
 
 	stmt := strings.ReplaceAll(c.q.QuerySubscribersForExport, "%query%", cond)
+	args := []any{pq.Array(listIDs), 0, pq.Array(subIDs), subStatus, searchStr, batchSize, subscriberStatus}
 
-	// Validate the tables used in the query.
-	if err := validateQueryTables(ctx, c.db, stmt, allowedSubQueryTables,
-		pq.Array(listIDs), 0, pq.Array(subIDs), subStatus, searchStr, batchSize, subscriberStatus); err != nil {
-		c.log.Printf("error validating query tables: %v", err)
-		return nil, echo.NewHTTPError(http.StatusBadRequest,
-			c.i18n.Ts("subscribers.errorPreparingQuery", "error", err.Error()))
+	// Validate the first batch before starting the CSV response.
+	validate := func() error {
+		if err := validateQueryTables(ctx, c.db, stmt, allowedSubQueryTables, args...); err != nil {
+			c.log.Printf("error validating query tables: %v", err)
+			return echo.NewHTTPError(http.StatusBadRequest,
+				c.i18n.Ts("subscribers.errorPreparingQuery", "error", err.Error()))
+		}
+		return nil
+	}
+	if err := validate(); err != nil {
+		return nil, err
 	}
 
 	// Create a new read-only transaction for each batch.
-	id := 0
 	return func() ([]models.SubscriberExport, error) {
+		// A custom query's plan can change with the cursor ($2).
+		if query != "" && args[1] != 0 {
+			if err := validate(); err != nil {
+				return nil, err
+			}
+		}
+
 		tx, err := c.db.BeginTxx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
 			return nil, err
@@ -316,7 +328,7 @@ func (c *Core) ExportSubscribers(ctx context.Context, searchStr, query string, s
 		defer tx.Rollback()
 
 		var out []models.SubscriberExport
-		if err := tx.SelectContext(ctx, &out, stmt, pq.Array(listIDs), id, pq.Array(subIDs), subStatus, searchStr, batchSize, subscriberStatus); err != nil {
+		if err := tx.SelectContext(ctx, &out, stmt, args...); err != nil {
 			c.log.Printf("error exporting subscribers by query: %v", err)
 			return nil, echo.NewHTTPError(http.StatusInternalServerError,
 				c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.subscribers}", "error", pqErrMsg(err)))
@@ -325,7 +337,7 @@ func (c *Core) ExportSubscribers(ctx context.Context, searchStr, query string, s
 			return nil, nil
 		}
 
-		id = out[len(out)-1].ID
+		args[1] = out[len(out)-1].ID
 		return out, nil
 	}, nil
 }

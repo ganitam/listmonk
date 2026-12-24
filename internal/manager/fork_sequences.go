@@ -14,7 +14,7 @@ import (
 
 // hasSlidingWindow reports whether a sliding-window limit is configured.
 func (m *Manager) hasSlidingWindow() bool {
-	return m.cfg.SlidingWindow && m.cfg.SlidingWindowRate > 0 && m.cfg.SlidingWindowDuration.Seconds() > 1
+	return m.cfg.SlidingWindow && m.cfg.SlidingWindowRate > 0 && m.cfg.SlidingWindowDuration >= time.Second
 }
 
 // waitSlidingWindow counts one message against the sliding window and,
