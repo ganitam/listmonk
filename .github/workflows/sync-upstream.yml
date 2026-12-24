@@ -28,4 +28,4 @@ jobs:
           git switch master
           git reset --hard upstream/master
 
-          git push origin master
+          git push --force-with-lease origin master
